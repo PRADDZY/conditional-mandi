@@ -12,7 +12,7 @@ export async function calculate(page: Page, offer: string) {
   await expect(page.getByRole("region", { name: "Calculation result" })).toBeVisible();
 }
 
-test("a withdrawal recomputes the group cost and requires fresh approvals", async ({ page }) => {
+test("a withdrawal requires new approvals and the repaired shipment settles", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Open sample workspace" }).click();
   await expect(page.getByRole("heading", { name: "Shipment desk" })).toBeVisible();
@@ -58,4 +58,40 @@ test("a withdrawal recomputes the group cost and requires fresh approvals", asyn
   await page.getByRole("button", { name: "Publish for acceptance" }).click();
   await expect(page.getByText("Awaiting approvals", { exact: true })).toBeVisible();
   await expect(page.getByText("Proposal version 2", { exact: false })).toBeVisible();
+  const participants = ["Anita Jadhav", "Bhaskar More", "Datta Pawar", "Esha Kale"];
+  for (const label of [...participants.map(name => name + " · farmer"), "Sahyadri Produce · buyer"]) {
+    await role(page, label);
+    await page.getByRole("button", { name: "Accept these terms" }).click();
+    await expect(page.getByText("Acceptance recorded")).toBeVisible();
+  }
+  await role(page, "Meera Patil · coordinator");
+  await page.getByLabel("Carrier booking reference").fill("KF-SAMPLE-500");
+  await page.getByRole("button", { name: "Confirm carrier booking" }).click();
+  await page.getByLabel("Handover evidence reference").fill("WEIGH-500");
+  await page.getByRole("button", { name: "Record handover", exact: true }).click();
+  await expect(page.getByText("In transit", { exact: true })).toBeVisible();
+  await role(page, "Sahyadri Produce · buyer");
+  await page.getByLabel("Delivery evidence reference").fill("INSPECT-500");
+  await page.getByRole("button", { name: "Record delivery", exact: true }).click();
+  await expect(page.getByText("Settlement in progress", { exact: true })).toBeVisible();
+  await page.getByText("Report buyer payment", { exact: false }).click();
+  await page.getByLabel("Payment reference").fill("FPO-PAYMENT-1");
+  await page.getByRole("button", { name: "Report payment", exact: true }).click();
+  await expect(page.getByText("Payment reported", { exact: true })).toBeVisible();
+  await role(page, "Meera Patil · coordinator");
+  await page.getByRole("button", { name: "Confirm receipt", exact: true }).click();
+  await expect(page.getByText("Receipt confirmed", { exact: true })).toBeVisible();
+  for (const farmer of participants) {
+    const details = page.locator("details").filter({ hasText: "Report payment for " + farmer });
+    await details.locator("summary").click();
+    await details.getByLabel("Payment reference").fill("PAYOUT-" + farmer.split(" ")[0]);
+    await details.getByRole("button", { name: "Report payment", exact: true }).click();
+    await expect(details).toHaveCount(0);
+  }
+  for (const farmer of participants) {
+    await role(page, farmer + " · farmer");
+    await page.getByRole("button", { name: "Confirm receipt", exact: true }).click();
+    await expect(page.getByText("Receipt confirmed", { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText("Closed", { exact: true })).toBeVisible();
 });

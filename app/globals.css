@@ -161,6 +161,14 @@ tbody th { font-weight: 700; }
 blockquote { padding: 8px 10px; margin: 10px 0; border-left: 3px solid #adbf9e; background: #f4f6f1; color: #425149; font-size: .86rem; }
 .agreement-picker { margin-bottom: 12px; max-width: 440px; }
 .buyer-offer { margin-top: 14px; }
+.fulfilment { margin-top: 15px; }
+.handover-note { flex-basis: 100%; font-size: .88rem; }
+.settlement { margin-top: 12px; }
+.payment-list { list-style: none; padding: 0; }
+.payment-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 10px 0; }
+.payment-list li div { flex: 1 1 180px; }
+.payment-list small { display: block; }
+.issue { margin-top: 12px; border: 1px solid #ebc9a8; background: #fff6ea; border-radius: 10px; padding: 12px; }
 
 @media (max-width: 970px) {
   .app-shell { grid-template-columns: 190px minmax(0, 1fr); }

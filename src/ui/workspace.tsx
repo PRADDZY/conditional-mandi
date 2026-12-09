@@ -8,6 +8,7 @@ import { request, RequestError } from "./client";
 import type { Send } from "./client";
 import { dateTime, kg, rateLabel, rupees } from "./format";
 import { LotForm, OfferForm } from "./forms";
+import { FulfilmentPanel } from "./fulfilment";
 import { AgreementPanel, ProposalBuilder, Qty, stageNames } from "./shipment";
 
 const labels = {
@@ -211,8 +212,11 @@ export default function Workspace() {
               {board.agreements.map(item => <option value={item.id} key={item.id}>{item.offer.name} · v{item.version} · {kg(item.candidate.grams)} kg</option>)}
             </select>
           </label>}
-          {current ? <AgreementPanel key={current.id + current.version} board={board} agreement={current} send={send} busy={busy}
-            onRevise={() => { setRevisionId(current.id); setTab("build"); }} />
+          {current ? <>
+            <AgreementPanel key={current.id + current.version} board={board} agreement={current} send={send} busy={busy}
+              onRevise={() => { setRevisionId(current.id); setTab("build"); }} />
+            <FulfilmentPanel key={"fulfilment" + current.id + current.version} board={board} agreement={current} send={send} busy={busy} />
+            </>
             : <section className="panel empty"><PackageOpen size={28} /><h2>No agreements yet</h2>
               <p>Published proposals appear here for the parties to review.</p>
               {staff && <button className="button primary" onClick={() => go("build")}>Build a proposal <ArrowRight size={17} /></button>}</section>}

@@ -80,6 +80,8 @@ export async function board(pool: Pool, session: Session) {
       agreements.push({
         id, version, state, offer: snapshot.offer,
         carrier: snapshot.quote.carrier,
+        deliveryLots: (staff || session.role === "buyer" ? snapshot.lots : snapshot.lots.filter(lot => lot.farmerId === session.id))
+          .map(lot => ({ id: lot.id, grams: lot.grams })),
         candidate: { grams: candidate.grams, invoicePaise: candidate.invoicePaise, chargePaise: candidate.chargePaise,
           netPaise: candidate.netPaise, allocations: candidate.allocations.filter(visible) },
         ready: { ...ready, acceptedIds: staff ? ready.acceptedIds : ready.acceptedIds.filter(id => id === session.id) },

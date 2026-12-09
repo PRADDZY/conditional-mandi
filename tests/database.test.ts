@@ -112,4 +112,27 @@ describe("agreement commands on PostgreSQL", () => {
     expect(farmer.agreements[0].candidate.allocations).toHaveLength(1);
     expect(farmer.agreements[0].candidate.allocations[0].floorPaise).toBe(364_000);
   });
+
+  it("records rejected delivery as an open issue and prevents stock resurrection", async () => {
+    const agreementId = await publish();
+    const context = { agreementId, version: 1 };
+    for (const farmer of ["A", "B", "C", "D", "buyer"]) await send(people[farmer], { type: "accept", ...context });
+    await expect(send(coordinator, { type: "handover", ...context, reference: "weigh-slip" })).rejects.toMatchObject({ status: 409 });
+    await send(coordinator, { type: "book", ...context, reference: "booking-1" });
+    await send(coordinator, { type: "handover", ...context, reference: "weigh-slip" });
+    const buyer = await board(database.pool, people.buyer);
+    const accepted = buyer.agreements[0].deliveryLots.map(lot => ({ lotId: lot.id, grams: lot.grams }));
+    accepted[0].grams -= 1000;
+    await expect(send(people.A, { type: "withdrawLot", lotId: accepted[0].lotId, version: 1 })).rejects.toBeDefined();
+    await send(people.buyer, { type: "deliver", ...context, reference: "inspection", accepted });
+    const view = (await board(database.pool, coordinator)).agreements[0];
+    expect(view.state).toBe("settling");
+    expect(view.issues[0]).toMatchObject({ description: expect.stringContaining("1 kg rejected"), resolved_at: null });
+    expect(view.fulfilment.find(event => event.type === "delivery")?.data.invoicePaise).toBe(1_505_100);
+    expect(view.candidate.invoicePaise).toBe(1_508_000);
+    await send(people.buyer, { type: "reportPayment", ...context, payeeId: coordinator.id, paise: 1_505_100, reference: "bank" });
+    const report = (await board(database.pool, coordinator)).agreements[0].payments[0];
+    expect(report.received_at).toBeNull();
+    await expect(send(people.buyer, { type: "confirmReceipt", ...context, paymentId: report.id })).rejects.toMatchObject({ status: 403 });
+  });
 });

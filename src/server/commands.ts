@@ -6,6 +6,7 @@ import { activeAgreement, prepare, readiness, serverNow } from "./agreements";
 import type { Agreement, Snapshot } from "./agreements";
 import type { Command, Envelope } from "./contracts";
 import { transaction } from "./database";
+import { fulfil } from "./fulfilment";
 import { CommandError, digest } from "./session";
 import type { Session } from "./session";
 
@@ -143,6 +144,9 @@ async function apply(db: PoolClient, session: Session, command: Command, now: nu
   if ("lotId" in command) return updateLot(db, session, command);
   if ("agreementId" in command) {
     const agreement = await activeAgreement(db, session.workspace_id, command.agreementId, command.version);
+    if (command.type !== "accept" && command.type !== "decline" && command.type !== "book" && command.type !== "cancelBooking") {
+      return fulfil(db, session, agreement, command, now);
+    }
     return transactAgreement(db, session, agreement, command, now);
   }
   const workspace = session.workspace_id;
