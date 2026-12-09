@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
-import pg from "pg";
+import { closeDatabase, connectDatabase } from "../src/server/database";
 
 export async function localDatabase() {
   const socket = createServer();
@@ -26,6 +26,6 @@ export async function localDatabase() {
   await cluster.initialise();
   await cluster.start();
   const url = `postgresql://mandi:${password}@127.0.0.1:${port}/postgres`;
-  const pool = new pg.Pool({ connectionString: url, max: 12 });
-  return { pool, url, stop: async () => { await pool.end(); await cluster.stop(); } };
+  const pool = connectDatabase(url);
+  return { pool, url, stop: async () => { await closeDatabase(pool); await cluster.stop(); } };
 }

@@ -5,7 +5,7 @@ import { GET, POST } from "../app/api/workspace/route";
 import { POST as AI } from "../app/api/gemini/route";
 import { localDatabase } from "../scripts/local-database";
 import { sample } from "../src/domain/sample";
-import { database } from "../src/server/database";
+import { closeDatabase, database } from "../src/server/database";
 import { migrate } from "../scripts/migrations";
 import { SESSION_COOKIE } from "../src/server/session";
 import type { Board } from "../src/server/board";
@@ -52,7 +52,7 @@ beforeAll(async () => {
 });
 beforeEach(() => { token = undefined; });
 afterAll(async () => {
-  await database().end();
+  await closeDatabase(database());
   await pg?.stop();
   vi.unstubAllEnvs();
 });

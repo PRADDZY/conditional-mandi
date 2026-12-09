@@ -24,7 +24,7 @@ The Windows production build passed 26 Vitest tests and four Chromium journeys. 
 | Instrumented scope | Statements | Branches | Planned gate |
 | --- | ---: | ---: | --- |
 | Matching engine | 96.42% | 94.94% | Met |
-| Server modules | 83.11% | 72.34% | Below target |
-| Declared production source | 53.45% | 39.03% | Below target |
+| Server modules | 83.21% | 71.57% | Below target |
+| Declared production source | 53.85% | 38.88% | Below target |
 
-The production-source totals are 665 of 1,244 statements and 420 of 1,076 branches. Vitest includes the UI and records its uninstrumented files as uncovered. The browser results use the production build and PostgreSQL and are reported independently.
+The production-source totals are 678 of 1,259 statements and 420 of 1,080 branches. Vitest includes the UI and records its uninstrumented files as uncovered. The browser results use the production build and PostgreSQL and are reported independently.

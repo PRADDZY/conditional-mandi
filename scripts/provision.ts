@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { database, transaction } from "../src/server/database";
+import { closeDatabase, database, transaction } from "../src/server/database";
 import { digest } from "../src/server/session";
 
 const manifest = z.object({
@@ -47,5 +47,5 @@ try {
   });
   for (const invite of invitations) console.log(`${invite.name} · ${invite.role} · ${invite.id}\n  One-time invite: ${invite.code}`);
 } finally {
-  await pool.end();
+  await closeDatabase(pool);
 }
