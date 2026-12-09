@@ -19,7 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run cf:build
       - name: Package Worker and assets
-        run: tar -czf conditional-mandi-worker.tgz -C .open-next assets worker.js cloudflare server-functions middleware
+        run: tar --dereference -czf conditional-mandi-worker.tgz -C .open-next .
       - uses: actions/upload-artifact@v6
         with:
           name: cloudflare-worker-${{ github.sha }}
