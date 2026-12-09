@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 test("the market shows dated observations and mobile language changes preserve terms", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -33,7 +35,10 @@ test("the market shows dated observations and mobile language changes preserve t
   await expect(page.getByText("स्वीकृति दर्ज हुई")).toBeVisible();
   await expect(page.getByText("₹4,160", { exact: true }).first()).toBeVisible();
   const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  await testInfo.attach("accessibility-wcag-a-aa", { body: JSON.stringify(scan, null, 2), contentType: "application/json" });
+  const accessibilityReport = testInfo.outputPath("accessibility-wcag-a-aa.json");
+  await mkdir(dirname(accessibilityReport), { recursive: true });
+  await writeFile(accessibilityReport, JSON.stringify(scan, null, 2));
+  await testInfo.attach("accessibility-wcag-a-aa", { path: accessibilityReport, contentType: "application/json" });
   expect(scan.violations).toEqual([]);
 });
 
