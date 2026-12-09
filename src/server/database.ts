@@ -31,14 +31,21 @@ export async function transaction<T>(pool: Pool, run: (db: PoolClient) => Promis
 }
 
 export async function migrate(pool: Pool) {
-  const sql = await readFile(new URL("../../db/001_initial.sql", import.meta.url), "utf8");
+  const scripts = [
+    new URL("../../db/001_initial.sql", import.meta.url),
+    new URL("../../db/002_ai_runs.sql", import.meta.url),
+  ];
+  const sql = await Promise.all(scripts.map(script => readFile(script, "utf8")));
   await transaction(pool, async db => {
     await db.query("SELECT pg_advisory_xact_lock(764833)");
     await db.query("CREATE TABLE IF NOT EXISTS mandi_migrations (version integer PRIMARY KEY)");
-    const existing = await db.query("SELECT version FROM mandi_migrations WHERE version = 1");
-    if (!existing.rowCount) {
-      await db.query(sql);
-      await db.query("INSERT INTO mandi_migrations VALUES (1)");
+    const existing = await db.query<{ version: number }>("SELECT version FROM mandi_migrations");
+    const applied = new Set(existing.rows.map(row => row.version));
+    for (const [index, script] of sql.entries()) {
+      const version = index + 1;
+      if (applied.has(version)) continue;
+      await db.query(script);
+      await db.query("INSERT INTO mandi_migrations VALUES ($1)", [version]);
     }
   });
 }

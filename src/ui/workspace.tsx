@@ -1,7 +1,9 @@
 "use client";
 
+import { T } from "./language";
+
 import { useEffect, useRef, useState } from "react";
-import { Activity, ArrowRight, Boxes, ClipboardList, LayoutDashboard, Leaf, PackageOpen, RotateCcw, Truck } from "lucide-react";
+import { Activity, ArrowRight, Boxes, ClipboardList, LayoutDashboard, Leaf, PackageOpen, RotateCcw, Store, Truck } from "lucide-react";
 import type { Board } from "../server/board";
 import type { Command, Envelope } from "../server/contracts";
 import { request, RequestError } from "./client";
@@ -9,6 +11,8 @@ import type { Send } from "./client";
 import { dateTime, kg, rateLabel, rupees } from "./format";
 import { LotForm, OfferForm } from "./forms";
 import { FulfilmentPanel } from "./fulfilment";
+import { LanguagePicker, LanguageProvider, useLanguage } from "./language";
+import { MarketPanel } from "./market";
 import { AgreementPanel, ProposalBuilder, Qty, stageNames } from "./shipment";
 
 const labels = {
@@ -16,6 +20,7 @@ const labels = {
   lots: { title: "Produce lots", icon: Boxes },
   build: { title: "Build a proposal", icon: Truck },
   agreements: { title: "Agreements", icon: ClipboardList },
+  market: { title: "Market and buyers", icon: Store },
   audit: { title: "Activity log", icon: Activity },
 } as const;
 type Tab = keyof typeof labels;
@@ -25,10 +30,16 @@ const subtitles: Record<Tab, string> = {
   lots: "Review farmer declarations and confirm stock before including it in a shipment.",
   build: "Work out which quantities and terms the group can accept.",
   agreements: "Review the current terms, track approvals and confirm pickup.",
+  market: "Compare sourced wholesale observations, buyer offers and evidence.",
   audit: "See who recorded each change and when.",
 };
 
 export default function Workspace() {
+  return <LanguageProvider><WorkspaceApp /></LanguageProvider>;
+}
+
+function WorkspaceApp() {
+  const { t } = useLanguage();
   const [board, setBoard] = useState<Board | null>(null);
   const [tab, setTab] = useState<Tab>("desk");
   const [busy, setBusy] = useState(false);
@@ -94,26 +105,27 @@ export default function Workspace() {
 
   if (!board) return <main className="welcome">
     <div className="welcome-shell">
-      <a className="brand" href="/"><span className="brand-icon"><Leaf size={21} /></span> Conditional Mandi</a>
+      <div className="spread"><a className="brand" href="/"><span className="brand-icon"><Leaf size={21} /></span> Conditional Mandi</a>
+        <LanguagePicker /></div>
       <div className="welcome-grid"><section>
-        <h1>Better terms for a shared shipment.</h1>
-        <p>Bring farmer commitments, buyer offers and freight costs together. See who can join a shipment and what changes when a lot drops out.</p>
+        <h1><T>Better terms for a shared shipment.</T></h1>
+        <p><T>Bring farmer commitments, buyer offers and freight costs together. See who can join a shipment and what changes when a lot drops out.</T></p>
         <button className="button primary big" disabled={busy || loading}
           onClick={() => void act({ action: "demo" }, "Sample workspace opened.")}>
-          {loading ? "Loading workspace…" : "Open sample workspace"} <ArrowRight size={20} />
+          {t(loading ? "Loading workspace…" : "Open sample workspace")} <ArrowRight size={20} />
         </button>
-        <details className="entry-form"><summary>Join with an invitation</summary><form onSubmit={event => {
+        <details className="entry-form"><summary><T>Join with an invitation</T></summary><form onSubmit={event => {
           event.preventDefault();
           void act({ action: "invite", code: new FormData(event.currentTarget).get("code") }, "Workspace opened.");
-        }}><label className="field"><span>Invitation code</span><input name="code" autoComplete="off" required /></label>
-          <button className="button secondary" disabled={busy}>Join workspace</button></form></details>
-        {error && <p className="error-inline" role="alert">{error}</p>}
+        }}><label className="field"><span><T>Invitation code</T></span><input name="code" autoComplete="off" required /></label>
+          <button className="button secondary" disabled={busy}><T>Join workspace</T></button></form></details>
+        {error && <p className="error-inline" role="alert">{t(error)}</p>}
       </section><aside className="welcome-demo" aria-label="Example shipment">
-        <div className="group"><div className="icon-box"><Truck size={23} /></div><span>Sample onion shipment</span></div>
-        <strong className="display-number">520 <span>kg</span></strong><p>Confirmed stock at one hub</p>
+        <div className="group"><div className="icon-box"><Truck size={23} /></div><span><T>Sample onion shipment</T></span></div>
+        <strong className="display-number">520 <span>kg</span></strong><p><T>Confirmed stock at one hub</T></p>
         <div className="meter"><span style={{ width: "73%" }} /></div>
-        <div className="spread compact"><span>Buyer minimum</span><strong>500 kg</strong></div>
-        <div className="spread compact"><span>Farmer terms</span><strong>4 whole lots</strong></div>
+        <div className="spread compact"><span><T>Buyer minimum</T></span><strong>500 kg</strong></div>
+        <div className="spread compact"><span><T>Farmer terms</T></span><strong><T>4 whole lots</T></strong></div>
       </aside></div>
     </div>
   </main>;
@@ -127,19 +139,19 @@ export default function Workspace() {
   const reported = board.lots.filter(lot => lot.state === "active" && !lot.held_by).reduce((sum, lot) => sum + lot.terms.grams, 0);
   const activeLots = board.lots.filter(lot => lot.state === "active").length;
   return <div className="app-shell">
-    <a className="skip" href="#workspace-main">Skip to workspace</a>
+    <a className="skip" href="#workspace-main"><T>Skip to workspace</T></a>
     <aside className="sidebar">
-      <button className="brand" onClick={() => go("desk")}><span className="brand-icon"><Leaf size={18} /></span>
-        <span>Conditional<br />Mandi</span>
+      <button className="brand" aria-label="Conditional Mandi" onClick={() => go("desk")}><span className="brand-icon"><Leaf size={18} /></span>
+        <span>Conditional <br />Mandi</span>
       </button>
       <div className="workspace-name"><span className="workspace-avatar">NG</span><div><strong>{board.workspaceName}</strong>
-        <small>{board.demo ? "Sample workspace" : "FPO workspace"}</small></div></div>
-      <nav aria-label="Workspace navigation">
+        <small>{t(board.demo ? "Sample workspace" : "FPO workspace")}</small></div></div>
+      <nav aria-label={t("Workspace navigation")}>
         {nav.map(key => {
           const Icon = labels[key].icon;
           return <button key={key} className={active === key ? "nav-item selected" : "nav-item"}
             aria-current={active === key ? "page" : undefined} onClick={() => go(key)}>
-            <Icon size={18} /><span>{labels[key].title}</span>
+            <Icon size={18} /><span>{t(labels[key].title)}</span>
           </button>;
         })}
       </nav>
@@ -150,55 +162,56 @@ export default function Workspace() {
           setTab("desk");
           void act({ action: "reset" }, "Sample workspace reset.");
         }
-      }}><RotateCcw size={16} /> <span>Reset sample</span></button>}
+      }}><RotateCcw size={16} /> <span><T>Reset sample</T></span></button>}
     </aside>
     <div className="main-column">
       <header className="topbar">
-        <div className="status-context"><span className="online-dot" />{board.demo ? "Sample data" : "Workspace"}</div>
-        {board.demo ? <label className="role-picker"><span>View as</span><select aria-label="Sample role" value={board.actor.id}
+        <div className="status-context"><span className="online-dot" />{t(board.demo ? "Sample data" : "Workspace")}</div>
+        {board.demo ? <label className="role-picker"><span><T>View as</T></span><select aria-label={t("Sample role")} value={board.actor.id}
           disabled={busy} onChange={event => void act({ action: "switch", actorId: event.target.value }, "Sample role changed.")}>
-          {board.people.map(person => <option value={person.id} key={person.id}>{person.name} · {person.role}</option>)}
-        </select></label> : <span>{board.actor.name} · {board.actor.role}</span>}
+          {board.people.map(person => <option value={person.id} key={person.id}>{person.name} · {t(person.role)}</option>)}
+        </select></label> : <span>{board.actor.name} · {t(board.actor.role)}</span>}
+        <LanguagePicker />
       </header>
       <main id="workspace-main" className="main-content">
-        <div className="page-intro"><h1>{labels[active].title}</h1><p>{subtitles[active]}</p></div>
-        {error && <div className="feedback danger" role="alert">{error}
+        <div className="page-intro"><h1>{t(labels[active].title)}</h1><p>{t(subtitles[active])}</p></div>
+        {error && <div className="feedback danger" role="alert">{t(error)}
           {retryable && <button className="button secondary" disabled={busy} onClick={() => {
             const envelope = retry.current;
             if (envelope) void act({ action: "command", envelope }, "Saved to the workspace.", envelope);
-          }}>Retry last action</button>}
+          }}><T>Retry last action</T></button>}
         </div>}
-        <div className="live" aria-live="polite">{busy ? "Submitting…" : notice}</div>
+        <div className="live" aria-live="polite">{t(busy ? "Submitting…" : notice)}</div>
         {active === "desk" && <>
           <section className="summary-grid" aria-label="Shipment summary">
             <div className="summary-card"><div className="icon-box"><Boxes size={19} /></div>
-              <span>Unreserved stock</span><strong><Qty grams={reported} /></strong><small>{activeLots} active lots in view</small></div>
+              <span><T>Unreserved stock</T></span><strong><Qty grams={reported} /></strong><small>{t("{count} active lots in view", { count: activeLots })}</small></div>
             <div className="summary-card"><div className="icon-box"><ClipboardList size={19} /></div>
-              <span>Accepted quantity</span><strong><Qty grams={current?.ready.acceptedGrams ?? 0} /></strong>
-              <small>{current ? `Current proposal · v${current.version}` : "Awaiting a proposal"}</small></div>
+              <span><T>Accepted quantity</T></span><strong><Qty grams={current?.ready.acceptedGrams ?? 0} /></strong>
+              <small>{current ? t("Current proposal · v{version}", { version: current.version }) : t("Awaiting a proposal")}</small></div>
             <div className="summary-card featured"><div className="icon-box"><Truck size={19} /></div>
-              <span>Pickup status</span><strong className="status-large">{current ? stageNames[current.ready.status] : "Plan a shipment"}</strong>
-              <small>{current?.offer.hub ?? "Select buyer and freight terms"}</small></div>
+              <span><T>Pickup status</T></span><strong className="status-large">{t(current ? stageNames[current.ready.status] : "Plan a shipment")}</strong>
+              <small>{current?.offer.hub ?? t("Select buyer and freight terms")}</small></div>
           </section>
           <div className="columns dashboard-columns">
             <section className="panel">
-              <div className="panel-header spread"><div><h2>Whole lots</h2><p>Confirmed availability and draft entries.</p></div>
-                {board.actor.role !== "buyer" && <button className="text-button" onClick={() => go("lots")}>View lots <ArrowRight size={16} /></button>}
+              <div className="panel-header spread"><div><h2><T>Whole lots</T></h2><p><T>Confirmed availability and draft entries.</T></p></div>
+                {board.actor.role !== "buyer" && <button className="text-button" onClick={() => go("lots")}><T>View lots</T> <ArrowRight size={16} /></button>}
               </div>
               {board.lots.length ? <div className="small-list">
                 {board.lots.slice().sort((a, b) => actorName(board, a.farmer_id).localeCompare(actorName(board, b.farmer_id))).slice(0, 6)
                   .map(lot => <div key={lot.id}><span className="person-mark">{actorName(board, lot.farmer_id).slice(0, 1)}</span>
                     <div><strong>{actorName(board, lot.farmer_id)}</strong><small>{lot.terms.variety}</small></div>
-                    <strong><Qty grams={lot.terms.grams} /></strong><span className="pill">{lot.held_by ? "Reserved" : lot.state.replace("_", " ")}</span></div>)}
+                    <strong><Qty grams={lot.terms.grams} /></strong><span className="pill">{t(lot.held_by ? "Reserved" : lot.state.replace("_", " "))}</span></div>)}
               </div> : <p className="empty">Your role has no produce lots to review.</p>}
             </section>
             <section className="panel next-action">
               <div className="icon-box"><Truck size={22} /></div>
-              <h2>{current ? "Current agreement" : "Assemble a shipment"}</h2>
-              <p>{current ? current.offer.name : "Compare buyer rates and shared freight across the selected whole lots."}</p>
+              <h2>{t(current ? "Current agreement" : "Assemble a shipment")}</h2>
+              <p>{current ? current.offer.name : t("Compare buyer rates and shared freight across the selected whole lots.")}</p>
               {current && <strong className="display-number">{rupees(current.candidate.netPaise)}</strong>}
               <button className="button primary" onClick={() => go(current ? "agreements" : staff ? "build" : "agreements")}>
-                {current ? "Review agreement" : staff ? "Build a proposal" : "Open agreements"} <ArrowRight size={17} />
+                {t(current ? "Review agreement" : staff ? "Build a proposal" : "Open agreements")} <ArrowRight size={17} />
               </button>
             </section>
           </div>
@@ -206,8 +219,9 @@ export default function Workspace() {
         {active === "build" && <ProposalBuilder key={revision?.id ?? "new"} board={board} busy={busy} send={send} revision={revision}
           onPublished={() => { setSelectionId(revision?.id); go("agreements"); }} />}
         {active === "lots" && <Lots board={board} send={send} busy={busy} />}
+        {active === "market" && <MarketPanel board={board} send={send} busy={busy} />}
         {active === "agreements" && <>
-          {board.agreements.length > 1 && <label className="field agreement-picker"><span>Proposal to review</span>
+          {board.agreements.length > 1 && <label className="field agreement-picker"><span><T>Proposal to review</T></span>
             <select value={current?.id} onChange={event => setSelectionId(event.target.value)}>
               {board.agreements.map(item => <option value={item.id} key={item.id}>{item.offer.name} · v{item.version} · {kg(item.candidate.grams)} kg</option>)}
             </select>
@@ -217,17 +231,17 @@ export default function Workspace() {
               onRevise={() => { setRevisionId(current.id); setTab("build"); }} />
             <FulfilmentPanel key={"fulfilment" + current.id + current.version} board={board} agreement={current} send={send} busy={busy} />
             </>
-            : <section className="panel empty"><PackageOpen size={28} /><h2>No agreements yet</h2>
-              <p>Published proposals appear here for the parties to review.</p>
-              {staff && <button className="button primary" onClick={() => go("build")}>Build a proposal <ArrowRight size={17} /></button>}</section>}
+            : <section className="panel empty"><PackageOpen size={28} /><h2><T>No agreements yet</T></h2>
+              <p><T>Published proposals appear here for the parties to review.</T></p>
+              {staff && <button className="button primary" onClick={() => go("build")}><T>Build a proposal</T> <ArrowRight size={17} /></button>}</section>}
           {board.actor.role === "buyer" && <div className="panel buyer-offer"><OfferForm board={board} send={send} busy={busy} /></div>}
         </>}
         {active === "audit" && <section className="panel">
-          <div className="table-scroll"><table><thead><tr><th scope="col">Action</th><th scope="col">Actor</th><th scope="col">Time (IST)</th>
-            <th scope="col">Version</th></tr></thead><tbody>{board.audit.map(event =>
+          <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Activity log")}><table><thead><tr><th scope="col"><T>Action</T></th><th scope="col"><T>Actor</T></th><th scope="col"><T>Time (IST)</T></th>
+            <th scope="col"><T>Version</T></th></tr></thead><tbody>{board.audit.map(event =>
               <tr key={event.id}><th scope="row">{event.event.replace(/([A-Z])/g, " $1")}</th>
                 <td>{actorName(board, event.actor_id)}</td><td>{dateTime(event.created_at)}</td><td>{event.data.version ?? "—"}</td></tr>)}
-          </tbody></table></div>{!board.audit.length && <p className="empty">No recorded actions yet.</p>}
+          </tbody></table></div>{!board.audit.length && <p className="empty"><T>No recorded actions yet.</T></p>}
         </section>}
       </main>
     </div>
@@ -239,6 +253,7 @@ function actorName(board: Board, id: string) {
 }
 
 function Lots({ board, busy, send }: { board: Board; busy: boolean; send: Send }) {
+  const { t } = useLanguage();
   const editable = board.actor.role === "coordinator" || board.actor.role === "farmer";
   return <>
     {editable && <div className="panel lot-entry"><LotForm board={board} send={send} busy={busy} /></div>}
@@ -248,27 +263,28 @@ function Lots({ board, busy, send }: { board: Board; busy: boolean; send: Send }
         const owner = lot.farmer_id === board.actor.id;
         return <article className="panel lot" key={lot.id + lot.version}>
           <div className="panel-header spread"><div><h2>{actorName(board, lot.farmer_id)}</h2><p>{lot.terms.variety} · {lot.terms.quality}</p></div>
-            <span className={`pill ${lot.state === "active" ? "good" : ""}`}>{lot.held_by ? "Reserved" : lot.state.replace("_", " ")}</span></div>
+            <span className={`pill ${lot.state === "active" ? "good" : ""}`}>{t(lot.held_by ? "Reserved" : lot.state.replace("_", " "))}</span></div>
           <dl className="term-list">
-            <div><dt>Whole lot</dt><dd><Qty grams={lot.terms.grams} /></dd></div>
-            <div><dt>Minimum net rate</dt><dd>{rateLabel(lot.terms.minimum)}</dd></div>
-            <div><dt>Pickup window (IST)</dt><dd>{dateTime(lot.terms.from)} – {dateTime(lot.terms.until)}</dd></div>
-            <div><dt>Payment</dt><dd>Within {lot.terms.payment.hours} h of {lot.terms.payment.trigger}</dd></div>
+            <div><dt><T>Whole lot</T></dt><dd><Qty grams={lot.terms.grams} /></dd></div>
+            <div><dt><T>Minimum net rate</T></dt><dd>{rateLabel(lot.terms.minimum)}</dd></div>
+            <div><dt><T>Pickup window (IST)</T></dt><dd>{dateTime(lot.terms.from)} – {dateTime(lot.terms.until)}</dd></div>
+            <div><dt><T>Payment</T></dt><dd>{t("Within {hours} h of {trigger}", { hours: lot.terms.payment.hours, trigger: t(lot.terms.payment.trigger) })}</dd></div>
           </dl>
           {lot.terms.statement && <blockquote>{lot.terms.statement}</blockquote>}
-          {lot.state === "draft" && <p className="muted">{lot.understood_at ? "Statement confirmed · availability pending"
-            : `Recorded by ${actorName(board, lot.recorded_by)} · farmer confirmation pending`}</p>}
+          {lot.terms.negotiable && <p className="muted">{t("The farmer is open to discussing changes.")}</p>}
+          {lot.state === "draft" && <p className="muted">{lot.understood_at ? t("Statement confirmed · availability pending")
+            : t("Recorded by {name} · farmer confirmation pending", { name: actorName(board, lot.recorded_by) })}</p>}
           {editable && (owner || board.actor.role === "coordinator") && <div className="actions">
             {lot.state === "draft" && owner && (lot.understood_at
-              ? <button className="button primary" disabled={busy} onClick={() => void send({ type: "confirmLot", ...context })}>Confirm availability</button>
-              : <button className="button primary" disabled={busy} onClick={() => void send({ type: "understandLot", ...context })}>Confirm statement</button>)}
+              ? <button className="button primary" disabled={busy} onClick={() => void send({ type: "confirmLot", ...context })}><T>Confirm availability</T></button>
+              : <button className="button primary" disabled={busy} onClick={() => void send({ type: "understandLot", ...context })}><T>Confirm statement</T></button>)}
             {lot.state === "active" && <button className="button secondary" disabled={busy}
-              onClick={() => void send({ type: "withdrawLot", ...context })}>Withdraw lot</button>}
+              onClick={() => void send({ type: "withdrawLot", ...context })}><T>Withdraw lot</T></button>}
           </div>}
           {editable && lot.state !== "handed_over" && <LotForm board={board} send={send} busy={busy} lot={lot} />}
         </article>;
       })}
     </div>
-    {!board.lots.length && <p className="empty">No lots recorded for this role.</p>}
+    {!board.lots.length && <p className="empty"><T>No lots recorded for this role.</T></p>}
   </>;
 }

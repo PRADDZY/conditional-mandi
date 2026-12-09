@@ -7,6 +7,7 @@ import { board } from "../../../src/server/board";
 import { runCommand } from "../../../src/server/commands";
 import { envelopeSchema, selectionSchema } from "../../../src/server/contracts";
 import { database, transaction } from "../../../src/server/database";
+import { requireJsonOrigin } from "../../../src/server/http";
 import { CommandError, createDemo, redeemInvite, resetDemo, SESSION_COOKIE, sessionFor, switchDemo } from "../../../src/server/session";
 
 export const runtime = "nodejs";
@@ -55,14 +56,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const origin = request.headers.get("origin");
-    const expected = process.env.APP_ORIGIN;
-    const allowedOrigin = !origin || (expected ? origin === expected
-      : /^https?:\/\//.test(origin) && new URL(origin).host === request.headers.get("host"));
-    if (!allowedOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
-      throw new CommandError(403, "Use the workspace from its own origin.");
-    }
-    if (!request.headers.get("content-type")?.startsWith("application/json")) throw new CommandError(415, "Use JSON for this request.");
+    requireJsonOrigin(request);
     const text = await request.text();
     if (text.length > 24_000) throw new CommandError(413, "The request is too large.");
     const body = requestSchema.parse(JSON.parse(text));

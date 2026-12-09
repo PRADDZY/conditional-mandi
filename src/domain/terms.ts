@@ -23,6 +23,7 @@ export const lotTerms = z.object({
   minimum: rate,
   payment,
   statement: z.string().trim().max(2000).optional(),
+  negotiable: z.boolean().optional(),
 }).refine(({ from, until }) => Date.parse(from) <= Date.parse(until),
   { path: ["until"], message: "Pickup window must end after it starts." });
 
