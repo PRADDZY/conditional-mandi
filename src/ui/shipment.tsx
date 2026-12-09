@@ -53,12 +53,12 @@ export function Allocations({ allocations, board }: { allocations: Allocation[];
   const { t } = useLanguage();
   if (!allocations.length) return null;
   return <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Farmer payout breakdown")}>
-    <table><thead><tr><th scope="col"><T>Farmer</T></th><th scope="col"><T>Weight</T></th><th scope="col"><T>Gross</T></th>
-      <th scope="col"><T>Charges</T></th><th scope="col"><T>Net due</T></th><th scope="col"><T>Minimum</T></th></tr></thead>
+    <table><thead><tr><th scope="col"><T>Farmer</T></th><th scope="col"><T>Weight</T></th><th scope="col"><T>Net due</T></th>
+      <th scope="col"><T>Gross</T></th><th scope="col"><T>Charges</T></th><th scope="col"><T>Minimum</T></th></tr></thead>
       <tbody>{allocations.map(row => <tr key={row.lotId}>
         <th scope="row">{nameOf(board, row.farmerId)}</th><td><Qty grams={row.grams} /></td>
-        <td>{rupees(row.grossPaise)}</td><td>{rupees(row.chargePaise)}</td>
         <td className={row.netPaise < row.floorPaise ? "negative" : "sum"}>{rupees(row.netPaise)}</td>
+        <td>{rupees(row.grossPaise)}</td><td>{rupees(row.chargePaise)}</td>
         <td>{rupees(row.floorPaise)}</td>
       </tr>)}</tbody>
     </table>

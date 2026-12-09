@@ -79,6 +79,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .topbar { min-height: 65px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
   padding: 10px clamp(20px, 4vw, 55px); border-bottom: 1px solid var(--line); background: var(--white); font-size: .87rem; }
 .status-context, .role-picker { display: flex; align-items: center; gap: 9px; }
+.status-context { margin-right: auto; }
+.role-picker > span { white-space: nowrap; }
 .online-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4f7946; }
 .role-picker select { max-width: 225px; font-size: .86rem; min-height: 36px; }
 .main-content { max-width: 1480px; margin-inline: auto; padding: 28px clamp(20px, 4vw, 55px) 56px; }
@@ -190,7 +192,7 @@ blockquote { padding: 8px 10px; margin: 10px 0; border-left: 3px solid #adbf9e; 
   .sidebar .brand br { display: none; }
   .sidebar .brand br::after { content: " "; }
   .workspace-name { display: none; }
-  .sidebar nav { display: flex; overflow-x: auto; padding: 4px; margin: -4px; }
+  .sidebar nav { display: flex; flex-wrap: wrap; padding: 4px; margin: -4px; }
   .nav-item { white-space: nowrap; width: auto; min-height: 35px; font-size: .81rem; }
   .reset { align-self: flex-start; padding-block: 4px; }
   .topbar { padding-inline: 16px; min-height: 52px; }
