@@ -5,9 +5,9 @@ import { T } from "./language";
 import { useEffect, useRef, useState } from "react";
 import { Activity, ArrowRight, Boxes, ClipboardList, LayoutDashboard, Leaf, PackageOpen, RotateCcw, Store, Truck } from "lucide-react";
 import type { Board } from "../server/board";
-import type { Command, Envelope } from "../server/contracts";
-import { request, RequestError } from "./client";
+import { request } from "./client";
 import type { Send } from "./client";
+import { useCommands } from "./command-controller";
 import { dateTime, kg, rateLabel, rupees } from "./format";
 import { LotForm, OfferForm } from "./forms";
 import { FulfilmentPanel } from "./fulfilment";
@@ -43,21 +43,38 @@ function WorkspaceApp() {
   const [board, setBoard] = useState<Board | null>(null);
   const [demoOnly, setDemoOnly] = useState(false);
   const [tab, setTab] = useState<Tab>("desk");
-  const [busy, setBusy] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [retryable, setRetryable] = useState(false);
   const [revisionId, setRevisionId] = useState<string>();
   const [selectionId, setSelectionId] = useState<string>();
   const inFlight = useRef(false);
-  const retry = useRef<Envelope | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   async function load() {
     const data = await request<{ workspace: Board | null; demoOnly?: boolean }>();
     setBoard(data.workspace);
     setDemoOnly(Boolean(data.demoOnly));
   }
+
+  const commands = useCommands({ actorId: board?.actor.id, refresh: load, onAcknowledged: (command, receipt) => {
+    if (command.type === "publish" && receipt.entityId) {
+      setSelectionId(receipt.entityId);
+      setTab("agreements");
+    }
+  } });
+  const busy = sessionBusy || commands.blocked;
+  const phase = commands.state.phase;
+  const send: Send = commands.submit;
+  const sameActor = phase !== "uncertain" || board?.actor.id === commands.state.record.envelope.actorId;
+  const originalActor = phase === "uncertain" ? commands.state.record.envelope.actorId : undefined;
+  const showingPublished = (phase === "refreshing" || phase === "refresh-failed")
+    && commands.state.record?.envelope.command.type === "publish";
+  const feedback = "message" in commands.state ? commands.state.message : error;
+  const refreshing = phase === "refreshing";
+  const commandNotice = refreshing ? "Saved. Refreshing the workspace…" : phase === "saved" ? "Saved to the workspace." : notice;
+  useEffect(() => { heading.current?.focus(); }, [tab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,42 +89,33 @@ function WorkspaceApp() {
     return () => { cancelled = true; };
   }, []);
 
-  async function act(body: unknown, message: string, envelope?: Envelope) {
+  async function act(body: unknown, message: string) {
     if (inFlight.current) return false;
     inFlight.current = true;
-    setBusy(true);
+    setSessionBusy(true);
     setError("");
     setNotice("");
-    setRetryable(false);
-    retry.current = envelope ?? null;
+    commands.clearFeedback();
     try {
       await request(body);
       await load();
-      retry.current = null;
       setNotice(message);
       return true;
     } catch (problem) {
-      const isUncertain = !(problem instanceof RequestError) || problem.status >= 500;
-      setRetryable(isUncertain && Boolean(envelope));
       setError(problem instanceof Error ? problem.message : "Could not finish this action.");
       return false;
     } finally {
-      setBusy(false);
+      setSessionBusy(false);
       inFlight.current = false;
     }
   }
-
-  const send: Send = (command: Command) => {
-    if (!board) return Promise.resolve(false);
-    const envelope = { actorId: board.actor.id, key: crypto.randomUUID(), command };
-    return act({ action: "command", envelope }, "Saved to the workspace.", envelope);
-  };
 
   function go(next: Tab) {
     if (next === "build") setRevisionId(undefined);
     setTab(next);
     setNotice("");
     setError("");
+    commands.clearFeedback();
   }
 
   if (!board) return <main className="welcome">
@@ -117,7 +125,7 @@ function WorkspaceApp() {
       <div className="welcome-grid"><section>
         <h1><T>Better terms for a shared shipment.</T></h1>
         <p><T>Bring farmer commitments, buyer offers and freight costs together. See who can join a shipment and what changes when a lot drops out.</T></p>
-        <button className="button primary big" disabled={busy || loading}
+        <button className="button primary big" disabled={sessionBusy || loading}
           onClick={() => void act({ action: "demo" }, "Sample workspace opened.")}>
           {t(loading ? "Loading workspace…" : "Open sample workspace")} <ArrowRight size={20} />
         </button>
@@ -125,8 +133,8 @@ function WorkspaceApp() {
           event.preventDefault();
           void act({ action: "invite", code: new FormData(event.currentTarget).get("code") }, "Workspace opened.");
         }}><label className="field"><span><T>Invitation code</T></span><input name="code" autoComplete="off" required /></label>
-          <button className="button secondary" disabled={busy}><T>Join workspace</T></button></form></details>}
-        {error && <p className="error-inline" role="alert">{t(error)}</p>}
+          <button className="button secondary" disabled={sessionBusy}><T>Join workspace</T></button></form></details>}
+        {feedback && <p className="error-inline" role="alert">{t(feedback)}</p>}
       </section><aside className="welcome-demo" aria-label="Example shipment">
         <div className="group"><div className="icon-box"><Truck size={23} /></div><span><T>Sample onion shipment</T></span></div>
         <strong className="display-number">520 <span>kg</span></strong><p><T>Confirmed stock at one hub</T></p>
@@ -138,7 +146,7 @@ function WorkspaceApp() {
   </main>;
 
   const staff = board.actor.role === "coordinator";
-  const current = board.agreements.find(item => item.id === selectionId) ?? board.agreements[0];
+  const current = board.agreements.find(item => item.id === selectionId) ?? (showingPublished ? undefined : board.agreements[0]);
   const revision = board.agreements.find(item => item.id === revisionId);
   const nav = (Object.keys(labels) as Tab[]).filter(key => (key !== "build" || staff)
     && (key !== "lots" || board.actor.role !== "buyer"));
@@ -175,20 +183,28 @@ function WorkspaceApp() {
       <header className="topbar">
         <div className="status-context"><span className="online-dot" />{t(board.demo ? "Sample data" : "Workspace")}</div>
         {board.demo ? <label className="role-picker"><span><T>View as</T></span><select aria-label={t("Sample role")} value={board.actor.id}
-          disabled={busy} onChange={event => void act({ action: "switch", actorId: event.target.value }, "Sample role changed.")}>
-          {board.people.map(person => <option value={person.id} key={person.id}>{person.name} · {t(person.role)}</option>)}
+          disabled={sessionBusy || (commands.blocked && sameActor)}
+          onChange={event => void act({ action: "switch", actorId: event.target.value }, "Sample role changed.")}>
+          {board.people.map(person => <option value={person.id} key={person.id}
+            disabled={phase === "uncertain" && person.id !== originalActor && person.id !== board.actor.id}>
+            {person.name} · {t(person.role)}</option>)}
         </select></label> : <span>{board.actor.name} · {t(board.actor.role)}</span>}
         <LanguagePicker />
       </header>
       <main id="workspace-main" className="main-content">
-        <div className="page-intro"><h1>{t(labels[active].title)}</h1><p>{t(subtitles[active])}</p></div>
-        {error && <div className="feedback danger" role="alert">{t(error)}
-          {retryable && <button className="button secondary" disabled={busy} onClick={() => {
-            const envelope = retry.current;
-            if (envelope) void act({ action: "command", envelope }, "Saved to the workspace.", envelope);
-          }}><T>Retry last action</T></button>}
+        <div className="page-intro"><h1 tabIndex={-1} ref={heading}>{t(labels[active].title)}</h1><p>{t(subtitles[active])}</p></div>
+        {feedback && <div className="feedback danger" role="alert">{t(feedback)}
+          {phase === "uncertain" && <div className="actions">
+            <button className="button secondary" disabled={sessionBusy || !sameActor}
+              onClick={() => void commands.retry()}><T>Retry last action</T></button>
+            <button className="button secondary" disabled={sessionBusy} onClick={() => {
+              void load().catch(problem => setError(String(problem.message)));
+            }}><T>Check signed-in role</T></button>
+          </div>}
+          {(phase === "refresh-failed" || phase === "conflict") && <button className="button secondary"
+            disabled={sessionBusy} onClick={() => void commands.retry()}><T>Refresh workspace</T></button>}
         </div>}
-        <div className="live" aria-live="polite">{t(busy ? "Submitting…" : notice)}</div>
+        <div className="live" aria-live="polite">{t(sessionBusy || phase === "sending" ? "Submitting…" : commandNotice)}</div>
         {active === "desk" && <>
           <section className="summary-grid" aria-label="Shipment summary">
             <div className="summary-card"><div className="icon-box"><Boxes size={19} /></div>
@@ -223,8 +239,7 @@ function WorkspaceApp() {
             </section>
           </div>
         </>}
-        {active === "build" && <ProposalBuilder key={revision?.id ?? "new"} board={board} busy={busy} send={send} revision={revision}
-          onPublished={() => { setSelectionId(revision?.id); go("agreements"); }} />}
+        {active === "build" && <ProposalBuilder key={revision?.id ?? "new"} board={board} busy={busy} send={send} revision={revision} />}
         {active === "lots" && <Lots board={board} send={send} busy={busy} />}
         {active === "market" && <MarketPanel board={board} send={send} busy={busy} />}
         {active === "agreements" && <>
@@ -238,6 +253,7 @@ function WorkspaceApp() {
               onRevise={() => { setRevisionId(current.id); setTab("build"); }} />
             <FulfilmentPanel key={"fulfilment" + current.id + current.version} board={board} agreement={current} send={send} busy={busy} />
             </>
+            : showingPublished ? <section className="panel empty"><p><T>Refresh to view the saved proposal.</T></p></section>
             : <section className="panel empty"><PackageOpen size={28} /><h2><T>No agreements yet</T></h2>
               <p><T>Published proposals appear here for the parties to review.</T></p>
               {staff && <button className="button primary" onClick={() => go("build")}><T>Build a proposal</T> <ArrowRight size={17} /></button>}</section>}

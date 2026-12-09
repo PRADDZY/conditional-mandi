@@ -65,8 +65,8 @@ export function Allocations({ allocations, board }: { allocations: Allocation[];
   </div>;
 }
 
-export function ProposalBuilder({ board, busy, send, revision, onPublished }: {
-  board: Board; busy: boolean; send: Send; revision?: AgreementView; onPublished: () => void;
+export function ProposalBuilder({ board, busy, send, revision }: {
+  board: Board; busy: boolean; send: Send; revision?: AgreementView;
 }) {
   const { t } = useLanguage();
   const [offerId, setOfferId] = useState(revision?.offer.id ?? board.offers[0]?.id ?? "");
@@ -172,9 +172,8 @@ export function ProposalBuilder({ board, busy, send, revision, onPublished }: {
         </button>)}</div>
       </details>}
       {shown && <GeminiRecommendation key={shown.preview.fingerprint} selection={shown.selection} fingerprint={shown.preview.fingerprint} />}
-      {feasible && shown && <button className="button primary" disabled={busy} onClick={async () => {
-        const done = await send({ type: "publish", selection: shown.selection, fingerprint: shown.preview.fingerprint });
-        if (done) onPublished();
+      {feasible && shown && <button className="button primary" disabled={busy} onClick={() => {
+        void send({ type: "publish", selection: shown.selection, fingerprint: shown.preview.fingerprint });
       }}><T>Publish for acceptance</T> <ArrowRight size={17} /></button>}
     </section>}
   </div>;

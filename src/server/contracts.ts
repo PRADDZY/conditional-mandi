@@ -48,3 +48,4 @@ export const envelopeSchema = z.object({ actorId: id, key: id, command: commandS
 export type Selection = z.infer<typeof selectionSchema>;
 export type Command = z.infer<typeof commandSchema>;
 export type Envelope = z.infer<typeof envelopeSchema>;
+export type CommandReceipt = { entityId?: string; version?: number };

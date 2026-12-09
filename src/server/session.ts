@@ -9,7 +9,7 @@ export type Session = Actor & { demo: boolean; workspace_name: string };
 export const SESSION_COOKIE = "mandi_session";
 
 export class CommandError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
   }
 }

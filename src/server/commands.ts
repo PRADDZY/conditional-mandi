@@ -4,7 +4,7 @@ import { ENGINE_VERSION, evaluate } from "../domain/engine";
 import type { LotTerms } from "../domain/terms";
 import { activeAgreement, prepare, readiness, serverNow } from "./agreements";
 import type { Agreement, Snapshot } from "./agreements";
-import type { Command, Envelope } from "./contracts";
+import type { Command, CommandReceipt, Envelope } from "./contracts";
 import { transaction } from "./database";
 import { fulfil } from "./fulfilment";
 import { CommandError, digest } from "./session";
@@ -12,7 +12,7 @@ import type { Session } from "./session";
 
 type LotCommand = Extract<Command, { lotId: string }>;
 type AgreementCommand = Extract<Command, { agreementId: string }>;
-type Result = { entityId?: string; version?: number };
+type Result = CommandReceipt;
 
 export function requireRole(session: Session, ...roles: Session["role"][]) {
   if (!roles.includes(session.role)) throw new CommandError(403, "This action belongs to a different role.");
@@ -216,7 +216,7 @@ async function apply(db: PoolClient, session: Session, command: Command, now: nu
 }
 
 export async function runCommand(pool: Pool, session: Session, request: Envelope) {
-  if (session.id !== request.actorId) throw new CommandError(409, "The signed-in role changed. Reload before submitting.");
+  if (session.id !== request.actorId) throw new CommandError(409, "The signed-in role changed. Reload before submitting.", "actor-changed");
   return transaction(pool, async db => {
     await db.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [session.workspace_id]);
     const scope = [session.workspace_id, session.id, request.key];

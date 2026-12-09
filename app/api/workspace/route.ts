@@ -26,7 +26,7 @@ function json(body: unknown, status = 200) {
 }
 
 function fail(error: unknown) {
-  if (error instanceof CommandError) return json({ error: error.message }, error.status);
+  if (error instanceof CommandError) return json({ error: error.message, code: error.code }, error.status);
   if (error instanceof z.ZodError) return json({ error: error.issues[0]?.message ?? "Review the entered fields.", field: error.issues[0]?.path }, 422);
   if (error instanceof SyntaxError) return json({ error: "Invalid request." }, 400);
   console.error("Workspace request failed:", error instanceof Error ? error.name : "Unknown error");
