@@ -75,7 +75,7 @@ export async function fulfil(
       const current = await readiness(db, agreement, session.workspace_id, now);
       if (current.status !== "ready") throw new CommandError(409, "The current shipment is not ready for pickup.");
       const occurred = session.demo ? snapshot.offer.pickupAt : new Date(now).toISOString();
-      if (!within(occurred, snapshot.quote.from, snapshot.quote.until)
+      if (Date.parse(occurred) < Date.parse(snapshot.offer.pickupAt) || !within(occurred, snapshot.quote.from, snapshot.quote.until)
         || snapshot.lots.some(lot => !within(occurred, lot.from, lot.until))) {
         throw new CommandError(409, "Handover must take place inside the agreed pickup windows.");
       }

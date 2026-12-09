@@ -38,11 +38,11 @@ export type SearchResult = {
   repairRate?: Rate;
 };
 
-function lotConditions(lot: Lot, offer: Offer): Blocker[] {
+function lotConditions(lot: Lot, offer: Offer, now: number): Blocker[] {
   const blockers: Blocker[] = [];
   if (lot.variety !== offer.variety || lot.quality !== offer.quality) blockers.push({ code: "quality", lotId: lot.id });
   if (lot.hub !== offer.hub) blockers.push({ code: "hub", lotId: lot.id });
-  if (!within(offer.pickupAt, lot.from, lot.until)) blockers.push({ code: "pickup", lotId: lot.id });
+  if (!within(offer.pickupAt, lot.from, lot.until) || Date.parse(lot.until) < now) blockers.push({ code: "pickup", lotId: lot.id });
   if (lot.payment.trigger !== offer.payment.trigger || lot.payment.hours < offer.payment.hours) {
     blockers.push({ code: "payment", lotId: lot.id });
   }
@@ -52,7 +52,7 @@ function lotConditions(lot: Lot, offer: Offer): Blocker[] {
 function quoteConditions(offer: Offer, quote: Quote, now: number): Blocker[] {
   const blockers: Blocker[] = [];
   if (quote.hub !== offer.hub) blockers.push({ code: "hub" });
-  if (!within(offer.pickupAt, quote.from, quote.until) || Date.parse(offer.pickupAt) < now) blockers.push({ code: "pickup" });
+  if (!within(offer.pickupAt, quote.from, quote.until) || Date.parse(quote.until) < now) blockers.push({ code: "pickup" });
   if (Math.min(Date.parse(offer.expiresAt), Date.parse(quote.expiresAt)) <= now) blockers.push({ code: "expired" });
   return blockers;
 }
@@ -88,7 +88,7 @@ function cost(items: CostedLot[], offer: Offer, quote: Quote): Candidate {
 export function evaluate(lots: Lot[], offer: Offer, quote: Quote, now: number): Candidate | undefined {
   if (!lots.length) return;
   const candidate = cost(priceLots(lots, offer.rate), offer, quote);
-  candidate.blockers.push(...quoteConditions(offer, quote, now), ...lots.flatMap(lot => lotConditions(lot, offer)));
+  candidate.blockers.push(...quoteConditions(offer, quote, now), ...lots.flatMap(lot => lotConditions(lot, offer, now)));
   return candidate;
 }
 
@@ -119,7 +119,7 @@ export function search(lots: Lot[], offer: Offer | undefined, quote: Quote | und
   const terms = quoteConditions(offer, quote, now);
   if (terms.length) return { ...base, status: "infeasible", blockers: terms };
   const ordered = lots.slice().sort((a, b) => a.id.localeCompare(b.id));
-  const eligible = ordered.filter(lot => lotConditions(lot, offer).length === 0);
+  const eligible = ordered.filter(lot => lotConditions(lot, offer, now).length === 0);
   const priced = priceLots(eligible, offer.rate);
   const preserve = new Set(options.preserve);
   const top: Candidate[] = [];
@@ -160,7 +160,7 @@ export function search(lots: Lot[], offer: Offer | undefined, quote: Quote | und
     searched,
     blockers: candidate?.blockers ?? (eligible.length
       ? [{ code: quote.capacityGrams < offer.maxGrams ? "capacity" : "maximum" }]
-      : ordered.flatMap(lot => lotConditions(lot, offer))),
+      : ordered.flatMap(lot => lotConditions(lot, offer, now))),
     repairRate: !incomplete && candidate ? repairPrice(candidate) : undefined,
   };
 }

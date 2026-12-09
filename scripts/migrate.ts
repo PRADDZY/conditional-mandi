@@ -1,4 +1,5 @@
-import { database, migrate } from "../src/server/database";
+import { database } from "../src/server/database";
+import { migrate } from "./migrations";
 
 const pool = database();
 try {

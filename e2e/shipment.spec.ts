@@ -95,3 +95,31 @@ test("a withdrawal requires new approvals and the repaired shipment settles", as
   }
   await expect(page.getByText("Closed", { exact: true })).toBeVisible();
 });
+
+test("a lost acceptance response stays unconfirmed until an idempotent retry", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open sample workspace" }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Build a proposal" }).click();
+  await calculate(page, "Sahyadri · ₹29/kg");
+  await page.getByRole("button", { name: "Publish for acceptance" }).click();
+  await expect(page.getByText("Awaiting approvals", { exact: true })).toBeVisible();
+  await role(page, "Anita Jadhav · farmer");
+  let lost = false;
+  await page.route("**/api/workspace", async route => {
+    if (route.request().method() === "POST" && route.request().postDataJSON()?.envelope?.command?.type === "accept" && !lost) {
+      lost = true;
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort("failed");
+      return;
+    }
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Accept these terms" }).click();
+  await expect(page.getByRole("button", { name: "Retry last action" })).toBeVisible();
+  await expect(page.getByText("Acceptance recorded")).toHaveCount(0);
+  await page.getByRole("button", { name: "Retry last action" }).click();
+  await expect(page.getByText("Acceptance recorded")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Activity log" }).click();
+  await expect(page.getByRole("row", { name: /accept Anita Jadhav/ })).toHaveCount(1);
+});

@@ -34,8 +34,7 @@ async function issue(db: PoolClient, actorId: string): Promise<string> {
   return token;
 }
 
-export async function createDemo(pool: Pool): Promise<string> {
-  return transaction(pool, async db => {
+async function seedDemo(db: PoolClient): Promise<string> {
     const workspace = randomUUID();
     const seed = sample();
     const ids = new Map<string, string>();
@@ -65,7 +64,10 @@ export async function createDemo(pool: Pool): Promise<string> {
        $3, clock_timestamp(), clock_timestamp() + interval '7 days')`, [workspace, buyer, ids.get("reviewer")],
     );
     return issue(db, coordinator);
-  });
+}
+
+export async function createDemo(pool: Pool): Promise<string> {
+  return transaction(pool, seedDemo);
 }
 
 export async function switchDemo(pool: Pool, session: Session, actorId: string, oldToken: string) {
@@ -91,6 +93,10 @@ export async function redeemInvite(pool: Pool, invite: string) {
 
 export async function resetDemo(pool: Pool, session: Session) {
   if (!session.demo) throw new CommandError(403, "Only a sample workspace can be reset.");
-  await pool.query("DELETE FROM workspaces WHERE id = $1 AND demo = true", [session.workspace_id]);
-  return createDemo(pool);
+  return transaction(pool, async db => {
+    await db.query("SET CONSTRAINTS ALL DEFERRED");
+    const removed = await db.query("DELETE FROM workspaces WHERE id = $1 AND demo = true", [session.workspace_id]);
+    if (!removed.rowCount) throw new CommandError(409, "This sample workspace was already reset.");
+    return seedDemo(db);
+  });
 }

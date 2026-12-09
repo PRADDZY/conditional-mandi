@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluate, search } from "../src/domain/engine";
 import { allocate, amount, netRatePaise } from "../src/domain/money";
 import { sample } from "../src/domain/sample";
-import { lotTerms, offerTerms, quoteRate, quoteTerms } from "../src/domain/terms";
+import { lotTerms, offerTerms, quoteRate, quoteTerms, within } from "../src/domain/terms";
 
 const now = new Date("2026-12-09T04:00:00Z");
 const seed = sample(now);
@@ -83,5 +83,17 @@ describe("scope and constraints", () => {
     const result = search([lots[0]], { ...offers[1], minGrams: 80_000, maxGrams: 80_000 }, quote, +now);
     expect(result.status).toBe("infeasible");
     expect(result.compatibleGrams).toBe(0);
+  });
+  it("checks quote location, expiry and valid pickup windows independently", () => {
+    const wrongHub = { ...quote, hub: "Other hub", expiresAt: now.toISOString(), until: now.toISOString() };
+    expect(search(lots, offers[1], wrongHub, +now).blockers.map(blocker => blocker.code)).toEqual(["hub", "pickup", "expired"]);
+    expect(within(quote.until, quote.from, quote.until)).toBe(true);
+    expect(evaluate([], offers[1], quote, +now)).toBeUndefined();
+  });
+  it("prefers preserving participating farmers over a heavier alternative", () => {
+    const offer = { ...offers[1], minGrams: 100_000, maxGrams: 160_000, rate: quoteRate("40") };
+    const result = search([lots[0], lots[1]], offer, quote, +now, { preserve: ["B"] });
+    expect(result.candidate?.allocations[0].lotId).toBe("B");
+    expect(result.alternatives[0].allocations[0].lotId).toBe("A");
   });
 });

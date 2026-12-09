@@ -7,7 +7,7 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:3260", trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], channel: "chromium" } }],
   webServer: {
-    command: "node --import tsx scripts/demo.ts",
+    command: process.env.MANDI_TEST_BUILD ? "node --import tsx scripts/demo.ts --production" : "node --import tsx scripts/demo.ts",
     url: "http://127.0.0.1:3260",
     timeout: 120_000,
     env: { PORT: "3260" },

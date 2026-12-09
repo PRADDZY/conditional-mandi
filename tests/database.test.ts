@@ -5,7 +5,8 @@ import { activeAgreement, prepare, readiness, serverNow } from "../src/server/ag
 import { board } from "../src/server/board";
 import { runCommand } from "../src/server/commands";
 import type { Command, Selection } from "../src/server/contracts";
-import { migrate, transaction } from "../src/server/database";
+import { transaction } from "../src/server/database";
+import { migrate } from "../scripts/migrations";
 import { createDemo, sessionFor } from "../src/server/session";
 import type { Actor, Session } from "../src/server/session";
 
@@ -78,6 +79,19 @@ describe("agreement commands on PostgreSQL", () => {
     expect(events.rowCount).toBe(1);
   });
 
+  it("rolls back the approval and reservation if the audit write fails", async () => {
+    const agreementId = await publish();
+    await database.pool.query(`ALTER TABLE audit_events ADD CONSTRAINT test_reject_accept CHECK
+      (event <> 'accept' OR workspace_id <> '${coordinator.workspace_id}'::uuid)`);
+    try {
+      await expect(send(people.A, { type: "accept", agreementId, version: 1 })).rejects.toMatchObject({ code: "23514" });
+      expect((await state(agreementId)).acceptedGrams).toBe(0);
+      expect((await database.pool.query("SELECT * FROM acceptances WHERE agreement_id = $1", [agreementId])).rowCount).toBe(0);
+    } finally {
+      await database.pool.query("ALTER TABLE audit_events DROP CONSTRAINT test_reject_accept");
+    }
+  });
+
   it("keeps previews read-only and supersedes all holds on actual withdrawal", async () => {
     const agreementId = await publish();
     await send(people.A, { type: "accept", agreementId, version: 1 });
@@ -134,5 +148,37 @@ describe("agreement commands on PostgreSQL", () => {
     const report = (await board(database.pool, coordinator)).agreements[0].payments[0];
     expect(report.received_at).toBeNull();
     await expect(send(people.buyer, { type: "confirmReceipt", ...context, paymentId: report.id })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("reconciles both payment legs only after receipt and resolves issues with reviewer authority", async () => {
+    const agreementId = await publish();
+    const context = { agreementId, version: 1 };
+    for (const farmer of ["A", "B", "C", "D", "buyer"]) await send(people[farmer], { type: "accept", ...context });
+    await send(coordinator, { type: "book", ...context, reference: "booking" });
+    await send(coordinator, { type: "handover", ...context, reference: "weigh-slip" });
+    const buyer = await board(database.pool, people.buyer);
+    const accepted = buyer.agreements[0].deliveryLots.map(lot => ({ lotId: lot.id, grams: lot.grams }));
+    await expect(send(people.buyer, { type: "deliver", ...context, reference: "inspection", accepted: accepted.slice(1) }))
+      .rejects.toMatchObject({ status: 422 });
+    await send(people.buyer, { type: "deliver", ...context, reference: "inspection", accepted });
+    await send(people.B, { type: "raiseIssue", ...context, description: "Payment reference clarification requested." });
+    const buyerPayment = { type: "reportPayment" as const, ...context, payeeId: coordinator.id, paise: 1_508_000, reference: "bank" };
+    await expect(send(people.buyer, { ...buyerPayment, paise: buyerPayment.paise + 1 })).rejects.toMatchObject({ status: 422 });
+    await send(people.buyer, buyerPayment);
+    const first = (await board(database.pool, coordinator)).agreements[0];
+    await send(coordinator, { type: "confirmReceipt", ...context, paymentId: first.payments[0].id });
+    for (const allocation of first.candidate.allocations) {
+      await send(coordinator, { type: "reportPayment", ...context, payeeId: allocation.farmerId,
+        paise: allocation.netPaise, reference: "payout" });
+      const person = Object.values(people).find(actor => actor.id === allocation.farmerId)!;
+      const payment = (await board(database.pool, person)).agreements[0].payments[0];
+      await send(person, { type: "confirmReceipt", ...context, paymentId: payment.id });
+    }
+    const open = (await board(database.pool, coordinator)).agreements[0];
+    expect(open.state).toBe("settling");
+    const close = { type: "resolveIssue" as const, ...context, issueId: open.issues[0].id, resolution: "Reviewed payment references with both parties." };
+    await expect(send(coordinator, close)).rejects.toMatchObject({ status: 403 });
+    await send(people.reviewer, close);
+    expect((await state(agreementId)).status).toBe("closed");
   });
 });
