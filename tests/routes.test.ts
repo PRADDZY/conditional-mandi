@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET, POST } from "../app/api/workspace/route";
@@ -7,7 +7,7 @@ import { localDatabase } from "../scripts/local-database";
 import { sample } from "../src/domain/sample";
 import { closeDatabase, database } from "../src/server/database";
 import { migrate } from "../scripts/migrations";
-import { SESSION_COOKIE } from "../src/server/session";
+import { digest, SESSION_COOKIE } from "../src/server/session";
 import type { Board } from "../src/server/board";
 import type { Command } from "../src/server/contracts";
 import { PROMPT_VERSION } from "../src/server/gemini";
@@ -110,6 +110,27 @@ it("records first-person lot confirmation and invalidates availability on correc
   await command(farmer.id, { type: "correctLot", lotId, version: 1, terms: { ...seed.lots[4], grams: 110_000 } });
   const revised = (await view()).lots.find(lot => lot.id === lotId);
   expect(revised).toMatchObject({ version: 2, state: "draft", understood_at: null });
+});
+
+it("redeems a real workspace invitation once and forbids sample-only changes on that session", async () => {
+  const workspaceId = randomUUID();
+  const actorId = randomUUID();
+  const code = randomBytes(32).toString("base64url");
+  await pg.pool.query("INSERT INTO workspaces (id, name, demo) VALUES ($1, 'Growers FPO', false)", [workspaceId]);
+  await pg.pool.query("INSERT INTO actors VALUES ($1, $2, 'Farmer member', 'farmer', NULL)", [actorId, workspaceId]);
+  await pg.pool.query("INSERT INTO invites VALUES ($1, $2, clock_timestamp() + interval '1 hour')", [digest(code), actorId]);
+  expect((await POST(input({ action: "invite", code: randomBytes(32).toString("base64url") }))).status).toBe(401);
+  const invite = await POST(input({ action: "invite", code }));
+  expect(invite.status).toBe(200);
+  const cookie = invite.cookies.get(SESSION_COOKIE);
+  expect(cookie).toMatchObject({ httpOnly: true, sameSite: "lax" });
+  token = cookie?.value;
+  expect(await view()).toMatchObject({ demo: false, workspaceName: "Growers FPO", actor: { id: actorId, role: "farmer" } });
+  expect((await POST(input({ action: "invite", code }))).status).toBe(401);
+  expect((await POST(input({ action: "switch", actorId }))).status).toBe(403);
+  expect((await POST(input({ action: "reset" }))).status).toBe(403);
+  expect((await POST(input({ action: "demo" }))).cookies.get(SESSION_COOKIE)).toBeUndefined();
+  expect((await view()).actor.id).toBe(actorId);
 });
 
 it("re-reviews evidence with isolated identities and resets only the selected sample", async () => {

@@ -232,7 +232,8 @@ function WorkspaceApp() {
               <div className="icon-box"><Truck size={22} /></div>
               <h2>{t(current ? "Current agreement" : "Assemble a shipment")}</h2>
               <p>{current ? current.offer.name : t("Compare buyer rates and shared freight across the selected whole lots.")}</p>
-              {current && <strong className="display-number">{rupees(current.candidate.netPaise)}</strong>}
+              {current && <><span>{t(current.review.headline.label)}</span>
+                <strong className="display-number">{rupees(current.review.headline.paise)}</strong></>}
               <button className="button primary" onClick={() => go(current ? "agreements" : staff ? "build" : "agreements")}>
                 {t(current ? "Review agreement" : staff ? "Build a proposal" : "Open agreements")} <ArrowRight size={17} />
               </button>

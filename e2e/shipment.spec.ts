@@ -71,16 +71,22 @@ test("a withdrawal requires new approvals and the repaired shipment settles", as
   await page.getByRole("button", { name: "Record handover", exact: true }).click();
   await expect(page.getByText("In transit", { exact: true })).toBeVisible();
   await role(page, "Sahyadri Produce · buyer");
+  await expect(page.getByText("Deadline has not started", { exact: true })).toBeVisible();
   await page.getByLabel("Delivery evidence reference").fill("INSPECT-500");
   await page.getByRole("button", { name: "Record delivery", exact: true }).click();
   await expect(page.getByText("Settlement in progress", { exact: true })).toBeVisible();
+  const buyerBalance = page.locator("details").filter({ has: page.getByText(/Buyer to FPO · Receipt pending/) });
+  await expect(buyerBalance.getByText(/6:00\s*pm IST/i)).toBeVisible();
   await page.getByText("Report buyer payment", { exact: false }).click();
   await page.getByLabel("Payment reference").fill("FPO-PAYMENT-1");
   await page.getByRole("button", { name: "Report payment", exact: true }).click();
   await expect(page.getByText("Payment reported", { exact: true })).toBeVisible();
+  await expect(buyerBalance.locator("dt").filter({ hasText: /^Confirmed received$/ }).locator("+ dd")).toHaveText("₹0");
+  await expect(buyerBalance.locator("dt").filter({ hasText: /^Still unreported$/ }).locator("+ dd")).toHaveText("₹0");
   await role(page, "Meera Patil · coordinator");
   await page.getByRole("button", { name: "Confirm receipt", exact: true }).click();
   await expect(page.getByText("Receipt confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Buyer to FPO · Received in full/)).toBeVisible();
   for (const farmer of participants) {
     const details = page.locator("details").filter({ hasText: "Report payment for " + farmer });
     await details.locator("summary").click();

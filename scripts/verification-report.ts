@@ -71,19 +71,23 @@ export async function verificationReport(source: string) {
     return { title, files: matched.length, counts, threshold, passed: missed.length === 0 };
   });
   const axe = (await Promise.all(attachments(browser?.value.suites ?? []).map(path => existing(localPath(path))))).filter(Boolean);
+  const [detailedCoverage, browserHtml] = await Promise.all([
+    existing("coverage/coverage-final.json"), existing("playwright-report/index.html"),
+  ]);
   const components = unit?.value.testResults.filter(result =>
     result.name.endsWith(".test.tsx") && result.assertionResults.some(assertion => assertion.status === "passed")).length ?? 0;
   if (!unit || unit.value.numFailedTests || !unit.value.numPassedTests) failures.push("A successful Vitest report is required.");
   if (!components) failures.push("At least one instrumented component suite must pass.");
+  if (!detailedCoverage) failures.push("Detailed coverage results must be retained.");
   if (!browser || browser.value.stats.unexpected || browser.value.stats.flaky || !browser.value.stats.expected) {
     failures.push("A successful Playwright report is required.");
   }
   if (!axe.length) failures.push("The browser report must retain an accessibility result.");
+  if (!browserHtml) failures.push("The HTML browser report must be retained.");
   if (!live || live.value.source !== source || live.value.status !== "passed") {
     failures.push("A successful live Gemini report for this source revision is required.");
   }
-  const paths = [unit?.path, browser?.path, coverage?.path, live?.path, ...axe,
-    await existing("coverage/coverage-final.json"), await existing("playwright-report/index.html")].filter(Boolean);
+  const paths = [unit?.path, browser?.path, coverage?.path, live?.path, ...axe, detailedCoverage, browserHtml].filter(Boolean);
   const format = ({ covered, total }: Count) => total ? `${covered}/${total} (${(100 * covered / total).toFixed(2)}%)` : "Missing";
   const rows = coverageGroups.map(({ title, counts, passed }) =>
     `| ${title} | ${metrics.map(metric => format(counts[metric])).join(" | ")} | ${passed ? "Pass" : "Below target"} |`);
