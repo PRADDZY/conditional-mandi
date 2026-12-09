@@ -1,0 +1,27 @@
+name: Build Cloudflare Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run cf:build
+      - name: Package Worker and assets
+        run: tar -czf conditional-mandi-worker.tgz -C .open-next assets worker.js cloudflare server-functions middleware
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cloudflare-worker-${{ github.sha }}
+          path: conditional-mandi-worker.tgz
+          if-no-files-found: error
