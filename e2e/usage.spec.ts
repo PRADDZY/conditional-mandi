@@ -41,4 +41,17 @@ test("manual entry remains available when Gemini is unconfigured", async ({ page
   const quantity = page.getByRole("spinbutton", { name: "Firm quantity (kg)", exact: true });
   await quantity.fill("100");
   await expect(quantity).toHaveValue("100");
+  await page.getByRole("button", { name: /Copy shared terms from/ }).click();
+  await page.getByRole("combobox", { name: "Farmer", exact: true }).selectOption({ label: "Anita Jadhav" });
+  await page.getByRole("spinbutton", { name: "Minimum rate (₹)", exact: true }).fill("26");
+  await page.getByRole("combobox", { name: "Rate basis", exact: true }).selectOption("net");
+  await page.getByRole("combobox", { name: "Minimum rate unit", exact: true }).selectOption("kg");
+  await page.getByRole("button", { name: "Save for farmer review" }).click();
+  await expect(page.getByText("Saved to the workspace.")).toBeVisible();
+  await page.getByLabel("Sample role").selectOption({ label: "Anita Jadhav · farmer" });
+  await expect(page.getByText("Sample role changed.")).toBeVisible();
+  const draft = page.getByRole("article").filter({ hasText: "I have six crates at ₹26. Please pay quickly." });
+  await draft.getByRole("button", { name: "Confirm statement" }).click();
+  await draft.getByRole("button", { name: "Confirm availability" }).click();
+  await expect(draft.getByText("active", { exact: true })).toBeVisible();
 });

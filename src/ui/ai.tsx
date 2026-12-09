@@ -2,8 +2,7 @@
 
 import { T, useLanguage } from "./language";
 
-import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { observations } from "../domain/market";
 import type { Selection } from "../server/contracts";
@@ -19,49 +18,36 @@ async function aiRequest<T>(body: unknown): Promise<T> {
   return result as T;
 }
 
-export function GeminiDraft({ form, locale }: { form: RefObject<HTMLFormElement | null>; locale: Locale }) {
+export function GeminiDraft({ statement, stamp, locale, onApply }: {
+  statement: string; stamp: string; locale: Locale; onApply: (result: Extraction) => void;
+}) {
   const { t } = useLanguage();
   const [suggestion, setSuggestion] = useState<{ result: Extraction; stamp: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const turn = useRef(0);
-  const current = () => form.current ? JSON.stringify([...new FormData(form.current)]) : "";
+  const current = useRef(stamp);
+  useLayoutEffect(() => { current.current = stamp; }, [stamp]);
   async function extract() {
-    if (!form.current) return;
-    const statement = String(new FormData(form.current).get("statement") ?? "").trim();
-    if (statement.length < 3) { setError("Enter the farmer’s statement first."); return; }
-    const stamp = current();
+    const original = statement.trim();
+    if (original.length < 3) { setError("Enter the farmer’s statement first."); return; }
     const version = ++turn.current;
     setError("");
     setSuggestion(undefined);
     setBusy(true);
     try {
-      const result = await aiRequest<{ extraction: Extraction }>({ task: "extract", statement, locale });
+      const result = await aiRequest<{ extraction: Extraction }>({ task: "extract", statement: original, locale });
       if (turn.current !== version) return;
-      if (stamp !== current()) { setError("The fields changed. Ask Gemini to read the current draft."); return; }
+      if (stamp !== current.current) { setError("The fields changed. Ask Gemini to read the current draft."); return; }
       setSuggestion({ result: result.extraction, stamp });
     } catch (problem) {
       if (turn.current === version) setError(problem instanceof Error ? problem.message : "Use the manual fields.");
     } finally { if (turn.current === version) setBusy(false); }
   }
   function apply() {
-    if (!form.current || !suggestion) return;
-    if (suggestion.stamp !== current()) { setSuggestion(undefined); setError("The fields changed. Ask Gemini to read the current draft."); return; }
-    const { fields } = suggestion.result;
-    const mapping = {
-      kg: fields.quantityKg.value, variety: fields.variety.value, quality: fields.quality.value, hub: fields.hub.value,
-      minimum: fields.priceBasis.value === "net" && fields.rateUnit.value ? fields.minimumRupees.value : null,
-      minimumUnit: fields.priceBasis.value === "net" && fields.minimumRupees.value ? fields.rateUnit.value : null,
-      from: fields.pickupFrom.value, until: fields.pickupUntil.value,
-      trigger: fields.paymentTrigger.value && fields.paymentHours.value !== null ? fields.paymentTrigger.value : null,
-      hours: fields.paymentTrigger.value ? fields.paymentHours.value : null,
-    };
-    for (const [name, value] of Object.entries(mapping)) {
-      const control = form.current.elements.namedItem(name);
-      if (value !== null && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) control.value = value;
-    }
-    const negotiable = form.current.elements.namedItem("negotiable");
-    if (fields.negotiable.value && negotiable instanceof HTMLInputElement) negotiable.checked = fields.negotiable.value === "yes";
+    if (!suggestion) return;
+    if (suggestion.stamp !== current.current) { setSuggestion(undefined); setError("The fields changed. Ask Gemini to read the current draft."); return; }
+    onApply(suggestion.result);
     setError("");
     setSuggestion(undefined);
   }
