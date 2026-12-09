@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
   "minify": true,
+  "placement": { "region": "aws:ap-southeast-1" },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
