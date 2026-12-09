@@ -22,7 +22,9 @@
     "cf:build": "opennextjs-cloudflare build",
     "cf:deploy": "npm run cf:build && wrangler deploy"
   },
-  "overrides": { "terser": "5.51.4" },
+  "overrides": {
+    "terser": "5.51.4"
+  },
   "dependencies": {
     "@google/genai": "^1.0.0",
     "lucide-react": "^0.548.0",
@@ -36,12 +38,16 @@
     "@axe-core/playwright": "^4.11.0",
     "@opennextjs/cloudflare": "1.20.20",
     "@playwright/test": "^1.57.0",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitest/coverage-v8": "^4.0.0",
     "embedded-postgres": "^18.0.0-beta",
+    "jsdom": "26.1.0",
     "tsx": "^4.20.0",
     "typescript": "~5.9.0",
     "vitest": "^4.0.0",

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-test("the market shows dated observations and mobile language changes preserve terms", async ({ page }) => {
+test("the market shows dated observations and mobile language changes preserve terms", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Open sample workspace" }).click();
@@ -23,6 +23,7 @@ test("the market shows dated observations and mobile language changes preserve t
   await page.keyboard.press("Enter");
   await expect(page.getByText("स्वीकृतियों की प्रतीक्षा", { exact: true })).toBeVisible();
   const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  await testInfo.attach("accessibility-wcag-a-aa", { body: JSON.stringify(scan, null, 2), contentType: "application/json" });
   expect(scan.violations).toEqual([]);
 });
 
