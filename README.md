@@ -70,10 +70,11 @@ npm run coverage
 npm run build
 npx playwright install chromium
 npm run test:e2e
+npm run gemini:smoke -- --optional
 npm run --silent evidence
 ```
 
-GitHub Actions runs the browser tests against the production build. The evidence script reports the commit, lockfile hash, migrations, sample hash, model configuration, prompt version, and five 15-lot benchmarks. The Vitest report covers declared production source with unexecuted files included. Browser flows are reported separately.
+GitHub Actions runs the browser tests against the production build. Open `verification/summary.md` for the measured component, browser and coverage results, and `verification/release-evidence.json` for the revision, inputs and benchmarks. CI retains the reports and enforces the release gates. The Gemini smoke report records the result of calling the configured model.
 
 - [Domain rules and exact arithmetic](src/domain/engine.ts)
 - [PostgreSQL commands and authorization](src/server/commands.ts)

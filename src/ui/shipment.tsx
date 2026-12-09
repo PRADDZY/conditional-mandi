@@ -5,7 +5,7 @@ import { T } from "./language";
 import { useState } from "react";
 import { ArrowRight, Calculator, CircleCheck, ClipboardCheck, PackageCheck, Truck } from "lucide-react";
 import { MAX_LOTS } from "../domain/engine";
-import type { Allocation, Blocker } from "../domain/engine";
+import type { Allocation, Blocker, SearchResult } from "../domain/engine";
 import { netRatePaise } from "../domain/money";
 import type { Preview } from "../server/agreements";
 import type { CommercialValue, RevisionView } from "../server/agreement-review";
@@ -23,6 +23,14 @@ export const stageNames = {
   "ready": "Ready for pickup", "invalid": "Needs a new revision", "blocked": "Readiness blocked",
   "open": "Open", "in_transit": "In transit", "settling": "Settlement in progress", "closed": "Closed",
 } as const;
+
+const calculationTitles = {
+  feasible: "Feasible proposal",
+  infeasible: "No feasible proposal in this scope",
+  "needs-information": "More information is needed",
+  incomplete: "Calculation incomplete",
+  "feasible-ranking-incomplete": "Feasible composition found, ranking incomplete",
+} satisfies Record<SearchResult["status"], string>;
 
 export function Qty({ grams }: { grams: number }) {
   return <>{kg(grams)} <span className="unit">kg</span></>;
@@ -102,9 +110,10 @@ export function ProposalBuilder({ board, busy, send, revision }: {
   const [error, setError] = useState("");
   const scope = board.lots.filter(lot => lot.state === "active" && (!lot.held_by || lot.held_by === revision?.id))
     .sort((a, b) => nameOf(board, a.farmer_id).localeCompare(nameOf(board, b.farmer_id)));
-  const lotIds = scope.filter(lot => !excluded.includes(lot.id)).map(lot => lot.id);
+  const included = scope.filter(lot => !excluded.includes(lot.id));
+  const lotIds = included.map(lot => lot.id);
   const selection: Selection = { offerId, quoteId, lotIds, agreementId: revision?.id, version: revision?.version };
-  const key = JSON.stringify(selection);
+  const key = JSON.stringify({ selection, versions: included.map(lot => lot.version) });
   const shown = calculation?.key === key ? calculation : undefined;
   const couldCalculate = lotIds.length > 0 && lotIds.length <= MAX_LOTS && offerId && quoteId;
   const candidate = shown?.preview.result.candidate;
@@ -113,10 +122,14 @@ export function ProposalBuilder({ board, busy, send, revision }: {
   const offer = board.offers.find(offer => offer.id === offerId);
   const quote = board.quotes.find(quote => quote.id === quoteId);
 
+  function clearCalculation() {
+    setCalculation(undefined);
+    setError("");
+  }
+
   async function calculate(exactLotIds?: string[]) {
     setCalculating(true);
-    setError("");
-    setCalculation(undefined);
+    clearCalculation();
     try {
       const terms = { ...selection, exactLotIds };
       const preview = await request<Preview>({ action: "preview", selection: terms });
@@ -135,13 +148,13 @@ export function ProposalBuilder({ board, busy, send, revision }: {
         </div>
         <div className="form-grid terms-select">
           <label className="field"><span><T>Buyer offer</T></span>
-            <select value={offerId} onChange={event => setOfferId(event.target.value)} disabled={calculating}>
+            <select value={offerId} onChange={event => { setOfferId(event.target.value); clearCalculation(); }} disabled={calculating}>
               <option value="" disabled><T>Select an offer</T></option>
               {board.offers.map(row => <option key={row.id} value={row.id}>{row.terms.name}</option>)}
             </select>
           </label>
           <label className="field"><span><T>Freight quote</T></span>
-            <select value={quoteId} onChange={event => setQuoteId(event.target.value)} disabled={calculating}>
+            <select value={quoteId} onChange={event => { setQuoteId(event.target.value); clearCalculation(); }} disabled={calculating}>
               <option value="" disabled><T>Select a quote</T></option>
               {board.quotes.map(row => <option key={row.id} value={row.id}>{row.terms.carrier}</option>)}
             </select>
@@ -162,7 +175,10 @@ export function ProposalBuilder({ board, busy, send, revision }: {
         <fieldset disabled={calculating} className="scope">
           <legend className="sr-only"><T>Lots in proposal scope</T></legend>
           {scope.map(lot => <label key={lot.id}><input type="checkbox" checked={!excluded.includes(lot.id)}
-            onChange={event => setExcluded(old => event.target.checked ? old.filter(id => id !== lot.id) : [...old, lot.id])} />
+            onChange={event => {
+              setExcluded(old => event.target.checked ? old.filter(id => id !== lot.id) : [...old, lot.id]);
+              clearCalculation();
+            }} />
             <span>{nameOf(board, lot.farmer_id)}</span><strong><Qty grams={lot.terms.grams} /></strong>
           </label>)}
           {!scope.length && <p><T>Confirm available stock in Produce lots.</T></p>}
@@ -174,7 +190,7 @@ export function ProposalBuilder({ board, busy, send, revision }: {
       </section>
     </div>
     {result && <section className="panel analysis-panel" aria-label={t("Calculation result")}>
-      <div className="panel-header spread"><div><h2>{t(feasible ? "Feasible proposal" : "No feasible proposal in this scope")}</h2>
+      <div className="panel-header spread"><div><h2>{t(calculationTitles[result.status])}</h2>
         <p>{t("{count} whole-lot combinations checked", { count: result.searched })}</p></div>
         <span className={`pill ${feasible ? "good" : "caution"}`}>{t(feasible ? "Feasible" : "Action needed")}</span>
       </div>
