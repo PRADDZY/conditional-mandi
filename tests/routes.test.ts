@@ -10,6 +10,8 @@ import { migrate } from "../scripts/migrations";
 import { SESSION_COOKIE } from "../src/server/session";
 import type { Board } from "../src/server/board";
 import type { Command } from "../src/server/contracts";
+import { PROMPT_VERSION } from "../src/server/gemini";
+import { observations } from "../src/domain/market";
 
 let token: string | undefined;
 let pg: Awaited<ReturnType<typeof localDatabase>>;
@@ -17,6 +19,10 @@ const origin = "http://127.0.0.1:3260";
 vi.mock("next/headers", () => ({ cookies: async () => ({
   get: (name: string) => name === "mandi_session" && token ? { value: token } : undefined,
 }) }));
+const sdk = vi.hoisted(() => ({ generate: vi.fn() }));
+vi.mock("@google/genai", () => ({ GoogleGenAI: class {
+  models = { generateContent: sdk.generate };
+} }));
 
 function input(body: unknown, site = origin, path = "/api/workspace") {
   return new NextRequest(origin + path, {
@@ -129,4 +135,58 @@ it("re-reviews evidence with isolated identities and resets only the selected sa
   await change("reset");
   expect((await view()).actor.id).not.toBe(second.actor.id);
   expect((await pg.pool.query("SELECT id FROM actors WHERE id = $1", [reviewer.id])).rowCount).toBe(1);
+});
+
+it("audits structured Gemini outcomes, validates source IDs, and rejects stale or excessive requests", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "test-key");
+  vi.stubEnv("GEMINI_MODEL", "test-model");
+  const ask = (body: object) => AI(input(body, origin, "/api/gemini"));
+  const extract = { task: "extract", locale: "en", statement: "100 kg of red onion" };
+  try {
+    await change("demo");
+    const start = await view();
+    const buyer = start.people.find(person => person.role === "buyer")!;
+    const farmer = start.people.find(person => person.role === "farmer")!;
+    const selection = { offerId: start.offers.find(offer => offer.terms.rate.rupees === "29")!.id,
+      quoteId: start.quotes[0].id, lotIds: start.lots.filter(lot => lot.state === "active").map(lot => lot.id) };
+    const preview = await POST(input({ action: "preview", selection }));
+    expect(preview.status).toBe(200);
+    const { fingerprint } = await preview.json();
+    const recommendation = { task: "recommend", selection, fingerprint };
+
+    await change("switch", buyer.id);
+    expect((await ask(extract)).status).toBe(403);
+    await change("switch", farmer.id);
+    expect((await ask(recommendation)).status).toBe(403);
+
+    const fields: Record<string, { value: string | null; evidence: string | null }> = Object.fromEntries(["quantityKg", "minimumRupees", "rateUnit", "priceBasis", "variety", "quality", "hub",
+      "pickupFrom", "pickupUntil", "paymentTrigger", "paymentHours", "negotiable"].map(key => [key, { value: null, evidence: null }]));
+    fields.quantityKg = { value: "100", evidence: "100 kg" };
+    sdk.generate.mockResolvedValueOnce({ text: JSON.stringify({ fields, questions: [] }) });
+    const extracted = await ask(extract);
+    expect(extracted.status).toBe(200);
+    expect(await extracted.json()).toMatchObject({ extraction: { fields: { quantityKg: fields.quantityKg } }, promptVersion: PROMPT_VERSION });
+
+    await change("switch", start.actor.id);
+    expect((await ask({ ...recommendation, fingerprint: "0".repeat(64) })).status).toBe(409);
+    expect(sdk.generate).toHaveBeenCalledTimes(1);
+    sdk.generate.mockResolvedValueOnce({ text: JSON.stringify({ action: "compare-market", observationIds: ["fabricated", observations[0].id, observations[0].id] }) });
+    const valid = await ask(recommendation);
+    expect(valid.status).toBe(200);
+    expect(await valid.json()).toMatchObject({ fingerprint, recommendation: { action: "compare-market", observationIds: [observations[0].id] } });
+
+    sdk.generate.mockResolvedValueOnce({ text: '{}' }).mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+      .mockRejectedValueOnce(new Error("provider unavailable"));
+    for (const status of [502, 504, 502, 429]) expect((await ask(extract)).status).toBe(status);
+    expect(sdk.generate).toHaveBeenCalledTimes(5);
+    const { rows } = await pg.pool.query(`SELECT task, model, prompt_version, input_revision, status, elapsed_ms
+      FROM ai_runs WHERE actor_id = ANY($1::uuid[]) ORDER BY started_at, id`, [[start.actor.id, farmer.id]]);
+    expect(rows.map(row => row.status)).toEqual(["validated", "failed", "validated", "failed", "failed", "failed"]);
+    expect(rows[2]).toMatchObject({ task: "recommend", model: "test-model", prompt_version: PROMPT_VERSION, input_revision: fingerprint });
+    expect(rows.every(row => Number.isInteger(row.elapsed_ms) && row.elapsed_ms >= 0)).toBe(true);
+  } finally {
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("GEMINI_MODEL", "");
+    sdk.generate.mockReset();
+  }
 });

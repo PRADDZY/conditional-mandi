@@ -44,4 +44,31 @@ describe("Gemini response contracts", () => {
     expect(await recommend(async () => ({ action: "request-price", observationIds: ["invented", "source"] }), facts))
       .toEqual({ action: "request-price", observationIds: ["source"] });
   });
+
+  it("validates field meaning independently and ties the interval to the stated payment event", async () => {
+    const fields = empty();
+    fields.quantityKg = { value: "200", evidence: "२ क्विंटल" };
+    fields.paymentTrigger = { value: "acceptance", evidence: "after delivery" };
+    fields.paymentHours = { value: "8", evidence: "8 hours" };
+    fields.negotiable = { value: "yes", evidence: "negotiable" };
+    fields.hub = { value: "pune collection centre", evidence: "Pune Collection Centre" };
+    fields.pickupFrom = { value: "2026-02-30T10:00", evidence: "2026-02-30 at 10:00" };
+    fields.pickupUntil = { value: "2026-12-10T18:00", evidence: "tomorrow at 18:00" };
+    const extract = (statement: string) => extractConditions(async () => ({ fields, questions: [] }),
+      statement, "hi", new Date("2026-12-09T07:00:00Z"));
+    const inventory = "मेरे पास २ क्विंटल है। Pickup at Pune Collection Centre between 2026-02-30 at 10:00 and tomorrow at 18:00. Price is not negotiable.";
+    const disputed = await extract(`${inventory} Payment within 8 hours after delivery.`);
+    expect(Object.fromEntries(Object.entries(disputed.fields).map(([key, field]) => [key, field.value]))).toMatchObject({
+      quantityKg: "200", hub: "Pune Collection Centre", paymentTrigger: null, paymentHours: null,
+      negotiable: null, pickupFrom: null, pickupUntil: "2026-12-10T18:00",
+    });
+    fields.negotiable.value = "no";
+    fields.paymentTrigger.evidence = "after the buyer accepts the delivered goods";
+    const supported = await extract(`${inventory} Payment within 8 hours after the buyer accepts the delivered goods.`);
+    expect(supported.fields).toMatchObject({ paymentTrigger: { value: "acceptance" }, paymentHours: { value: "8" }, negotiable: { value: "no" } });
+    fields.paymentTrigger.evidence = "after proposal acceptance";
+    const consent = await extract("Payment within 8 hours after proposal acceptance and delivery.");
+    expect(consent.fields.paymentTrigger.value).toBeNull();
+    expect(consent.fields.paymentHours.value).toBeNull();
+  });
 });

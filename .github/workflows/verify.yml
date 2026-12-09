@@ -27,6 +27,12 @@ jobs:
       - run: npm run test:e2e
         env:
           MANDI_TEST_BUILD: 1
+      - name: Check the configured Gemini provider
+        if: always()
+        run: npm run gemini:smoke -- --optional
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
       - name: Assemble evidence and enforce release coverage
         if: always()
         run: npm run --silent evidence -- --enforce
