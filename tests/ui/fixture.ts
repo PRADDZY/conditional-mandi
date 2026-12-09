@@ -38,7 +38,7 @@ export function agreement(overrides: Partial<AgreementView> = {}): AgreementView
         chargePaise: 48_000, netPaise: 416_000, floorPaise: 384_000 }],
     },
     ready: { status: "awaiting-approval", acceptedGrams: 0, acceptedIds: [], booking: undefined, reasons: ["approvals"] },
-    fulfilment: [], payments: [], issues: [], history: [], ...overrides,
+    fulfilment: [], payments: [], issues: [], history: [], settlement: [], ...overrides,
   };
 }
 

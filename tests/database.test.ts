@@ -161,6 +161,8 @@ describe("agreement commands on PostgreSQL", () => {
     await send(coordinator, { type: "book", ...context, reference: "booking-1" });
     await send(coordinator, { type: "handover", ...context, reference: "weigh-slip" });
     const buyer = await board(database.pool, people.buyer);
+    expect(buyer.agreements[0].settlement).toEqual([expect.objectContaining({ kind: "buyer-to-fpo", dueAt: null,
+      amountDuePaise: null, status: "awaiting-delivery" })]);
     const accepted = buyer.agreements[0].deliveryLots.map(lot => ({ lotId: lot.id, grams: lot.grams }));
     accepted[0].grams -= 1000;
     await expect(send(people.A, { type: "withdrawLot", lotId: accepted[0].lotId, version: 1 })).rejects.toBeDefined();
@@ -170,10 +172,22 @@ describe("agreement commands on PostgreSQL", () => {
     expect(view.issues[0]).toMatchObject({ description: expect.stringContaining("1 kg rejected"), resolved_at: null });
     expect(view.fulfilment.find(event => event.type === "delivery")?.data.invoicePaise).toBe(1_505_100);
     expect(view.candidate.invoicePaise).toBe(1_508_000);
-    await send(people.buyer, { type: "reportPayment", ...context, payeeId: coordinator.id, paise: 1_505_100, reference: "bank" });
-    const report = (await board(database.pool, coordinator)).agreements[0].payments[0];
+    await database.pool.query("UPDATE fulfilment_events SET occurred_at = $2 WHERE agreement_id = $1 AND type = 'delivery'",
+      [agreementId, "2026-11-01T10:00:00+05:30"]);
+    await send(people.buyer, { type: "reportPayment", ...context, payeeId: coordinator.id, paise: 1_000_000, reference: "bank" });
+    const afterReport = (await board(database.pool, coordinator)).agreements[0];
+    const report = afterReport.payments[0];
     expect(report.received_at).toBeNull();
+    expect(afterReport.settlement[0]).toMatchObject({ dueAt: "2026-11-01T12:30:00.000Z", status: "receipt-overdue",
+      amountDuePaise: 1_505_100, reportedPaise: 1_000_000, receivedPaise: 0, unreportedPaise: 505_100, unreceivedPaise: 1_505_100 });
     await expect(send(people.buyer, { type: "confirmReceipt", ...context, paymentId: report.id })).rejects.toMatchObject({ status: 403 });
+    await send(coordinator, { type: "confirmReceipt", ...context, paymentId: report.id });
+    expect((await board(database.pool, people.buyer)).agreements[0].settlement).toEqual([expect.objectContaining({
+      receivedPaise: 1_000_000, unreceivedPaise: 505_100, status: "receipt-overdue",
+    })]);
+    const own = (await board(database.pool, people.A)).agreements[0];
+    expect(own.settlement).toEqual([expect.objectContaining({ kind: "fpo-to-farmer", payeeId: people.A.id, receivedPaise: 0 })]);
+    expect(own.payments).toEqual([]);
   });
 
   it("reconciles both payment legs only after receipt and resolves issues with reviewer authority", async () => {
@@ -202,6 +216,8 @@ describe("agreement commands on PostgreSQL", () => {
     }
     const open = (await board(database.pool, coordinator)).agreements[0];
     expect(open.state).toBe("settling");
+    expect(open.settlement).toHaveLength(5);
+    expect(open.settlement.every(leg => leg.status === "received" && leg.unreceivedPaise === 0)).toBe(true);
     const close = { type: "resolveIssue" as const, ...context, issueId: open.issues[0].id, resolution: "Reviewed payment references with both parties." };
     await expect(send(coordinator, close)).rejects.toMatchObject({ status: 403 });
     await send(people.reviewer, close);

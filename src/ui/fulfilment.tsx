@@ -5,12 +5,21 @@ import { T } from "./language";
 import { Banknote, ClipboardCheck, PackageCheck } from "lucide-react";
 import type { AgreementView, Board } from "../server/board";
 import type { Send } from "./client";
-import { kg, rupees } from "./format";
+import { dateTime, kg, rupees } from "./format";
 import { useLanguage } from "./language";
 import { Qty } from "./shipment";
 
+const paymentStatus = {
+  "awaiting-delivery": "Awaiting recorded delivery",
+  "awaiting-goods-acceptance": "Awaiting acceptance of delivered goods",
+  "due": "Receipt pending",
+  "receipt-overdue": "Receipt overdue",
+  "received": "Received in full",
+  "nothing-due": "No payment due",
+} as const;
+
 export function FulfilmentPanel({ board, agreement, busy, send }: { board: Board; agreement: AgreementView; busy: boolean; send: Send }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const context = { agreementId: agreement.id, version: agreement.version };
   const staff = board.actor.role === "coordinator";
   const buyer = board.actor.role === "buyer" && board.actor.id === agreement.offer.buyerId;
@@ -20,10 +29,8 @@ export function FulfilmentPanel({ board, agreement, busy, send }: { board: Board
   const name = (id: string) => board.people.find(person => person.id === id)?.name ?? "Member";
   if (agreement.ready.status !== "ready" && !["in_transit", "settling", "closed"].includes(agreement.state)) return null;
 
-  const due = new Map<string, number>();
-  for (const line of delivery?.data.lines ?? []) due.set(line.farmerId, (due.get(line.farmerId) ?? 0) + line.duePaise);
-  const coordinator = board.people.find(person => person.role === "coordinator");
-  const peopleToPay = staff ? [...due.keys()] : coordinator && buyer ? [coordinator.id] : [];
+  const peopleToPay = agreement.settlement.filter(leg => staff ? leg.kind === "fpo-to-farmer" : buyer && leg.kind === "buyer-to-fpo");
+  const currency = (paise: number | null) => paise === null ? t("Pending inspection") : rupees(paise, `${locale}-IN`);
   const ready = agreement.ready.status === "ready";
   return <section className="panel fulfilment">
     <div className="panel-header">
@@ -58,15 +65,28 @@ export function FulfilmentPanel({ board, agreement, busy, send }: { board: Board
         <button className="button primary" disabled={busy}><T>Record delivery</T></button></div>
     </form>}
     {delivery && <div className="settlement">
-      <dl className="term-list"><div><dt><T>Accepted delivery invoice</T></dt><dd>{rupees(delivery.data.invoicePaise ?? 0)}</dd></div>
+      <dl className="term-list">{(staff || buyer || reviewer) && <div><dt><T>Accepted delivery invoice</T></dt><dd>{rupees(delivery.data.invoicePaise)}</dd></div>}
         <div><dt><T>Delivery evidence</T></dt><dd>{delivery.data.reference}</dd></div>
-        {staff && <div><dt><T>Net due to farmers</T></dt><dd>{rupees([...due.values()].reduce((sum, paise) => sum + paise, 0))}</dd></div>}
       </dl>
       {!!delivery.data.lines?.length && <div className="table-scroll" tabIndex={0} role="region" aria-label={t("Settlement breakdown")}><table><thead><tr>
         <th scope="col"><T>Farmer</T></th><th scope="col"><T>Accepted</T></th><th scope="col"><T>Rejected</T></th><th scope="col"><T>Agreed charges</T></th><th scope="col"><T>Actual net due</T></th>
       </tr></thead><tbody>{delivery.data.lines.map(line => <tr key={line.lotId}><th scope="row">{name(line.farmerId)}</th>
         <td><Qty grams={line.grams} /></td><td><Qty grams={line.rejectedGrams} /></td>
         <td>{rupees(line.chargePaise)}</td><td className="sum">{rupees(line.duePaise)}</td></tr>)}</tbody></table></div>}
+    </div>}
+    <div className="settlement">
+      <h3><T>Payment balances</T></h3>
+      {agreement.settlement.map(leg => <details className="entry-form" key={leg.kind === "buyer-to-fpo" ? leg.kind : leg.payeeId} open>
+        <summary>{leg.kind === "buyer-to-fpo" ? t("Buyer to FPO") : t("FPO to {name}", { name: name(leg.payeeId!) })} · {t(paymentStatus[leg.status])}</summary>
+        <dl className="term-list">
+          <div><dt><T>Payment deadline</T></dt><dd>{leg.dueAt ? `${dateTime(leg.dueAt, `${locale}-IN`)} IST` : t("Deadline has not started")}</dd></div>
+          <div><dt><T>Amount due</T></dt><dd>{currency(leg.amountDuePaise)}</dd></div>
+          <div><dt><T>Reported amount</T></dt><dd>{currency(leg.reportedPaise)}</dd></div>
+          <div><dt><T>Confirmed received</T></dt><dd>{currency(leg.receivedPaise)}</dd></div>
+          <div><dt><T>Still unreported</T></dt><dd>{currency(leg.unreportedPaise)}</dd></div>
+          <div><dt><T>Still unreceived</T></dt><dd>{currency(leg.unreceivedPaise)}</dd></div>
+        </dl>
+      </details>)}
       {agreement.payments.length > 0 && <ul className="payment-list">{agreement.payments.map(payment =>
         <li key={payment.id}><div><strong>{name(payment.payer_id)} → {name(payment.payee_id)}</strong>
           <small>{payment.reference}</small></div><strong>{rupees(Number(payment.paise))}</strong>
@@ -75,12 +95,9 @@ export function FulfilmentPanel({ board, agreement, busy, send }: { board: Board
             && <button className="button secondary" disabled={busy} onClick={() => void send({ type: "confirmReceipt", ...context, paymentId: payment.id })}>
               <ClipboardCheck size={16} /> <T>Confirm receipt</T></button>}
         </li>)}</ul>}
-      {agreement.state === "settling" && peopleToPay.map(payeeId => {
-        const paid = agreement.payments.filter(row => buyer ? row.payer_id === board.actor.id : row.payee_id === payeeId)
-          .reduce((total, row) => total + Number(row.paise), 0);
-        const owing = (buyer ? delivery.data.invoicePaise ?? 0 : due.get(payeeId) ?? 0) - paid;
-        return owing > 0 && <details className="entry-form" key={payeeId}>
-          <summary>{buyer ? t("Report buyer payment") : t("Report payment for {name}", { name: name(payeeId) })} · {t("{amount} outstanding", { amount: rupees(owing) })}</summary>
+      {agreement.state === "settling" && peopleToPay.map(({ payeeId, unreportedPaise: owing }) => {
+        return payeeId && owing !== null && owing > 0 && <details className="entry-form" key={payeeId}>
+          <summary>{buyer ? t("Report buyer payment") : t("Report payment for {name}", { name: name(payeeId) })} · {t("{amount} unreported", { amount: currency(owing) })}</summary>
           <form onSubmit={event => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -96,7 +113,7 @@ export function FulfilmentPanel({ board, agreement, busy, send }: { board: Board
           </form>
         </details>;
       })}
-    </div>}
+    </div>
     {agreement.issues.map(issue => <div key={issue.id} className="issue">
       <div className="spread"><strong>{issue.description}</strong><span className={`pill ${issue.resolved_at ? "good" : "caution"}`}>
         {t(issue.resolved_at ? "Resolved" : "Issue open")}</span></div>

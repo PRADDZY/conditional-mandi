@@ -6,21 +6,16 @@ import { transaction } from "./database";
 import type { Actor, Session } from "./session";
 import { commercialReview, revisionHistory } from "./agreement-review";
 import type { RevisionRow } from "./agreement-review";
+import { settlementLedger } from "./settlement-ledger";
+import type { Delivery, PaymentRecord } from "./settlement-ledger";
 
-type DeliveryLine = {
-  lotId: string; farmerId: string; grams: number; rejectedGrams: number;
-  grossPaise: number; chargePaise: number; duePaise: number;
-};
-export type PaymentRow = {
-  id: string; payer_id: string; payee_id: string; paise: string;
-  reference: string; reported_at: Date; received_at: Date | null;
-};
+type DeliveryLine = Delivery["lines"][number];
+export type PaymentRow = PaymentRecord & { id: string; reference: string; reported_at: Date };
 export type Issue = {
   id: string; actor_id: string; description: string; created_at: Date; resolved_at: Date | null; resolution: string | null;
 };
-type FulfilmentRow = {
-  type: "handover" | "delivery"; occurred_at: Date; data: { reference: string; lines?: DeliveryLine[]; invoicePaise?: number };
-};
+type FulfilmentRow = { occurred_at: Date } & ({ type: "delivery"; data: Delivery }
+  | { type: "handover"; data: { reference: string; weighedGrams: number; handedOverGrams: number } });
 type LotView = LotRow & { held_by: string | null };
 type Event = { id: string; actor_id: string; entity_id: string | null; event: string; data: { version?: number }; created_at: Date };
 
@@ -31,6 +26,7 @@ export async function board(pool: Pool, session: Session) {
     const now = await serverNow(db);
     const staff = session.role === "coordinator" || session.role === "reviewer";
     const members = (await db.query<Actor>(`SELECT * FROM actors WHERE workspace_id = $1 ORDER BY name`, [workspace])).rows;
+    const coordinatorId = members.find(member => member.role === "coordinator")?.id;
     const people = members.filter(actor => staff || session.demo || actor.id === session.id || actor.role === "coordinator"
       || (session.role === "buyer" && actor.role === "reviewer"))
       .map(({ id, role, name, demo_key }) => ({ id, role, name, demo_key: session.demo ? demo_key : null }));
@@ -63,12 +59,15 @@ export async function board(pool: Pool, session: Session) {
       const scope = [id, version];
       const ready = await readiness(db, record, workspace, now);
       const visible = (allocation: Allocation | DeliveryLine) => staff || allocation.farmerId === session.id;
-      const fulfilment = (await db.query<FulfilmentRow>(
+      const events = (await db.query<FulfilmentRow>(
         "SELECT type, occurred_at, data FROM fulfilment_events WHERE agreement_id = $1 AND version = $2 ORDER BY occurred_at", scope,
-      )).rows.map(event => ({ ...event, data: { ...event.data, lines: event.data.lines?.filter(visible) } }));
-      const payments = (await db.query<PaymentRow>(
+      )).rows;
+      const fulfilment = events.map(event => event.type === "delivery"
+        ? { ...event, data: { ...event.data, lines: event.data.lines.filter(visible) } } : event);
+      const paymentRows = (await db.query<PaymentRow>(
         "SELECT * FROM payments WHERE agreement_id = $1 AND version = $2 ORDER BY reported_at", scope,
-      )).rows.filter(row => staff || row.payer_id === session.id || row.payee_id === session.id);
+      )).rows;
+      const payments = paymentRows.filter(row => staff || row.payer_id === session.id || row.payee_id === session.id);
       const issues = (await db.query<Issue>(
         "SELECT * FROM issues WHERE agreement_id = $1 AND version = $2 ORDER BY created_at", scope,
       )).rows.filter(row => staff || row.actor_id === session.id);
@@ -89,6 +88,7 @@ export async function board(pool: Pool, session: Session) {
           netPaise: candidate.netPaise, allocations: candidate.allocations.filter(visible) },
         ready: { ...ready, acceptedIds: staff ? ready.acceptedIds : ready.acceptedIds.filter(id => id === session.id) },
         fulfilment, payments, issues, history: revisionHistory(revisions, session),
+        settlement: settlementLedger(snapshot, events.find(event => event.type === "delivery"), paymentRows, session, coordinatorId, now),
       });
     }
     const audit = (await db.query<Event>(

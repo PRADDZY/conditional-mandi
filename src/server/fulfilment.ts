@@ -7,13 +7,10 @@ import type { Agreement, Snapshot } from "./agreements";
 import type { Command } from "./contracts";
 import { CommandError } from "./session";
 import type { Session } from "./session";
+import { farmerAmount, paymentBalance } from "./settlement-ledger";
+import type { Delivery, PaymentRecord } from "./settlement-ledger";
 
 export type FulfilmentCommand = Extract<Command, { type: "handover" | "deliver" | "reportPayment" | "confirmReceipt" | "raiseIssue" | "resolveIssue" }>;
-export type Delivery = {
-  reference: string;
-  invoicePaise: number;
-  lines: { lotId: string; farmerId: string; grams: number; rejectedGrams: number; grossPaise: number; chargePaise: number; duePaise: number }[];
-};
 
 export function settlement(snapshot: Snapshot, accepted: Extract<FulfilmentCommand, { type: "deliver" }>["accepted"], reference: string): Delivery {
   const weights = new Map(accepted.map(line => [line.lotId, line.grams]));
@@ -47,16 +44,13 @@ async function closeIfSettled(db: PoolClient, agreement: Agreement) {
   const delivery = await deliveryRecord(db, agreement.id, agreement.version);
   const issues = await db.query("SELECT 1 FROM issues WHERE agreement_id = $1 AND version = $2 AND resolved_at IS NULL", args);
   if (issues.rowCount) return;
-  const rows = (await db.query<{ payer_id: string; payee_id: string; paise: string }>(
-    "SELECT payer_id, payee_id, paise FROM payments WHERE agreement_id = $1 AND version = $2 AND received_at IS NOT NULL", args,
+  const rows = (await db.query<PaymentRecord>(
+    "SELECT payer_id, payee_id, paise, received_at FROM payments WHERE agreement_id = $1 AND version = $2", args,
   )).rows;
-  const buyerPaid = rows.filter(row => row.payer_id === agreement.snapshot.offer.buyerId).reduce((sum, row) => sum + Number(row.paise), 0);
-  if (buyerPaid !== delivery.invoicePaise) return;
+  if (paymentBalance(delivery.invoicePaise, rows.filter(row => row.payer_id === agreement.snapshot.offer.buyerId)).unreceivedPaise !== 0) return;
   const farmers = new Set(delivery.lines.map(line => line.farmerId));
   for (const farmer of farmers) {
-    const due = delivery.lines.filter(line => line.farmerId === farmer).reduce((sum, line) => sum + line.duePaise, 0);
-    const paid = rows.filter(row => row.payee_id === farmer).reduce((sum, row) => sum + Number(row.paise), 0);
-    if (paid !== due) return;
+    if (paymentBalance(farmerAmount(delivery, farmer), rows.filter(row => row.payee_id === farmer)).unreceivedPaise !== 0) return;
   }
   await db.query("UPDATE agreements SET state = 'closed', updated_at = clock_timestamp() WHERE id = $1 AND version = $2", args);
 }
@@ -107,26 +101,21 @@ export async function fulfil(
     case "reportPayment": {
       if (state !== "settling") throw new CommandError(409, "This shipment is not open for settlement.");
       const delivery = await deliveryRecord(db, id, version);
-      let due: number;
+      let amountDue: number;
       if (buyer) {
         const receiver = await db.query("SELECT id FROM actors WHERE workspace_id = $1 AND id = $2 AND role = 'coordinator'",
           [session.workspace_id, command.payeeId]);
         if (!receiver.rowCount) throw new CommandError(403, "The buyer reports payment to the FPO.");
-        const { rows } = await db.query<{ total: string }>(
-          "SELECT COALESCE(SUM(paise), 0) AS total FROM payments WHERE agreement_id = $1 AND version = $2 AND payer_id = $3",
-          [...args, session.id],
-        );
-        due = delivery.invoicePaise - Number(rows[0].total);
+        amountDue = delivery.invoicePaise;
       } else if (coordinator) {
-        const lines = delivery.lines.filter(line => line.farmerId === command.payeeId);
-        if (!lines.length) throw new CommandError(403, "The farmer is outside the agreement.");
-        const { rows } = await db.query<{ total: string }>(
-          "SELECT COALESCE(SUM(paise), 0) AS total FROM payments WHERE agreement_id = $1 AND version = $2 AND payee_id = $3",
-          [...args, command.payeeId],
-        );
-        due = lines.reduce((sum, line) => sum + line.duePaise, 0) - Number(rows[0].total);
+        if (!delivery.lines.some(line => line.farmerId === command.payeeId)) throw new CommandError(403, "The farmer is outside the agreement.");
+        amountDue = farmerAmount(delivery, command.payeeId);
       } else throw new CommandError(403, "Only the payer can report payment.");
-      if (command.paise > due) throw new CommandError(422, "The payment exceeds the outstanding amount.");
+      const { rows } = await db.query<PaymentRecord>(`SELECT payer_id, payee_id, paise, received_at FROM payments
+        WHERE agreement_id = $1 AND version = $2 AND ($3::boolean AND payer_id = $4 OR NOT $3 AND payee_id = $5)`,
+        [...args, buyer, session.id, command.payeeId]);
+      const { reportedPaise } = paymentBalance(amountDue, rows);
+      if (command.paise > amountDue - reportedPaise) throw new CommandError(422, "The payment exceeds the outstanding amount.");
       await db.query(
         "INSERT INTO payments (id, agreement_id, version, payer_id, payee_id, paise, reference) VALUES ($1, $2, $3, $4, $5, $6, $7)",
         [randomUUID(), ...args, session.id, command.payeeId, command.paise, command.reference],
