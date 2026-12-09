@@ -32,6 +32,13 @@ export function database(): Pool {
   }
   return pool;
 }
+
+export function requestDatabase() {
+  if (process.env.MANDI_DATABASE_SCOPE !== "request") return { db: database() };
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
+  const db = connectDatabase(process.env.DATABASE_URL);
+  return { db, close: () => closeDatabase(db) };
+}
 export async function transaction<T>(pool: Pool, run: (db: PoolClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const db = await pool.connect();

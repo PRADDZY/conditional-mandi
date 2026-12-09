@@ -6,7 +6,7 @@ import { prepare, serverNow } from "../../../src/server/agreements";
 import { board } from "../../../src/server/board";
 import { runCommand } from "../../../src/server/commands";
 import { envelopeSchema, selectionSchema } from "../../../src/server/contracts";
-import { database, transaction } from "../../../src/server/database";
+import { requestDatabase, transaction } from "../../../src/server/database";
 import { requireJsonOrigin } from "../../../src/server/http";
 import { CommandError, createDemo, redeemInvite, resetDemo, SESSION_COOKIE, sessionFor, switchDemo } from "../../../src/server/session";
 
@@ -43,24 +43,34 @@ function withSession(token: string, request: NextRequest) {
 }
 
 export async function GET() {
+  let connection: ReturnType<typeof requestDatabase> | undefined;
   try {
     const token = (await cookies()).get(SESSION_COOKIE)?.value;
-    if (!token) return json({ workspace: null });
-    const db = database();
+    const demoOnly = process.env.MANDI_DEMO_ONLY === "1";
+    if (!token) return json({ workspace: null, demoOnly });
+    connection = requestDatabase();
+    const { db } = connection;
     const session = await sessionFor(db, token);
-    return json({ workspace: session ? await board(db, session) : null });
+    return json({ workspace: session ? await board(db, session) : null, demoOnly });
   } catch (error) {
     return fail(error);
+  } finally {
+    await connection?.close?.();
   }
 }
 
 export async function POST(request: NextRequest) {
+  let connection: ReturnType<typeof requestDatabase> | undefined;
   try {
     requireJsonOrigin(request);
     const text = await request.text();
     if (text.length > 24_000) throw new CommandError(413, "The request is too large.");
     const body = requestSchema.parse(JSON.parse(text));
-    const db = database();
+    if (body.action === "invite" && process.env.MANDI_DEMO_ONLY === "1") {
+      throw new CommandError(403, "This deployment hosts sample workspaces.");
+    }
+    connection = requestDatabase();
+    const { db } = connection;
     const token = (await cookies()).get(SESSION_COOKIE)?.value;
     const session = await sessionFor(db, token);
     if (body.action === "demo") return session ? json({ ok: true }) : withSession(await createDemo(db), request);
@@ -75,5 +85,7 @@ export async function POST(request: NextRequest) {
     return json(await runCommand(db, session, body.envelope));
   } catch (error) {
     return fail(error);
+  } finally {
+    await connection?.close?.();
   }
 }

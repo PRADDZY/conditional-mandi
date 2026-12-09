@@ -69,6 +69,26 @@ it("covers scope validation, unauthenticated requests and recoverable Gemini fai
   expect((await failed.json()).error).toContain("enter or review the terms manually");
 });
 
+it("runs a demo using request-owned connections and disables invitation redemption", async () => {
+  vi.stubEnv("MANDI_DATABASE_SCOPE", "request");
+  vi.stubEnv("MANDI_DEMO_ONLY", "1");
+  try {
+    const anonymous = await (await GET()).json();
+    expect(anonymous).toEqual({ workspace: null, demoOnly: true });
+    const invitation = await POST(input({ action: "invite", code: "A".repeat(43) }));
+    expect(invitation.status).toBe(403);
+    await change("demo");
+    const first = await view();
+    expect(first.demo).toBe(true);
+    const farmer = first.people.find(person => person.demo_key === "A")!;
+    await change("switch", farmer.id);
+    expect((await view()).actor.id).toBe(farmer.id);
+  } finally {
+    vi.stubEnv("MANDI_DATABASE_SCOPE", undefined);
+    vi.stubEnv("MANDI_DEMO_ONLY", undefined);
+  }
+});
+
 it("records first-person lot confirmation and invalidates availability on correction", async () => {
   await change("demo");
   const coordinator = await view();

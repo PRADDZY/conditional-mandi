@@ -41,6 +41,7 @@ export default function Workspace() {
 function WorkspaceApp() {
   const { t } = useLanguage();
   const [board, setBoard] = useState<Board | null>(null);
+  const [demoOnly, setDemoOnly] = useState(false);
   const [tab, setTab] = useState<Tab>("desk");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -53,13 +54,19 @@ function WorkspaceApp() {
   const retry = useRef<Envelope | null>(null);
 
   async function load() {
-    const data = await request<{ workspace: Board | null }>();
+    const data = await request<{ workspace: Board | null; demoOnly?: boolean }>();
     setBoard(data.workspace);
+    setDemoOnly(Boolean(data.demoOnly));
   }
 
   useEffect(() => {
     let cancelled = false;
-    request<{ workspace: Board | null }>().then(data => { if (!cancelled) setBoard(data.workspace); })
+    request<{ workspace: Board | null; demoOnly?: boolean }>().then(data => {
+      if (!cancelled) {
+        setBoard(data.workspace);
+        setDemoOnly(Boolean(data.demoOnly));
+      }
+    })
       .catch(problem => { if (!cancelled) setError(String(problem.message)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -114,11 +121,11 @@ function WorkspaceApp() {
           onClick={() => void act({ action: "demo" }, "Sample workspace opened.")}>
           {t(loading ? "Loading workspace…" : "Open sample workspace")} <ArrowRight size={20} />
         </button>
-        <details className="entry-form"><summary><T>Join with an invitation</T></summary><form onSubmit={event => {
+        {!demoOnly && !loading && <details className="entry-form"><summary><T>Join with an invitation</T></summary><form onSubmit={event => {
           event.preventDefault();
           void act({ action: "invite", code: new FormData(event.currentTarget).get("code") }, "Workspace opened.");
         }}><label className="field"><span><T>Invitation code</T></span><input name="code" autoComplete="off" required /></label>
-          <button className="button secondary" disabled={busy}><T>Join workspace</T></button></form></details>
+          <button className="button secondary" disabled={busy}><T>Join workspace</T></button></form></details>}
         {error && <p className="error-inline" role="alert">{t(error)}</p>}
       </section><aside className="welcome-demo" aria-label="Example shipment">
         <div className="group"><div className="icon-box"><Truck size={23} /></div><span><T>Sample onion shipment</T></span></div>

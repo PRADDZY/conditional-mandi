@@ -5,7 +5,7 @@ import { z } from "zod";
 import { comparableMarkets } from "../../../src/domain/market";
 import { prepare, serverNow } from "../../../src/server/agreements";
 import { selectionSchema } from "../../../src/server/contracts";
-import { database, transaction } from "../../../src/server/database";
+import { requestDatabase, transaction } from "../../../src/server/database";
 import { extractConditions, gemini, GeminiError, locales, PROMPT_VERSION, recommend } from "../../../src/server/gemini";
 import { requireJsonOrigin } from "../../../src/server/http";
 import { CommandError, digest, SESSION_COOKIE, sessionFor } from "../../../src/server/session";
@@ -18,13 +18,15 @@ const schema = z.discriminatedUnion("task", [
 
 export async function POST(request: Request) {
   let runId: string | undefined;
+  let connection: ReturnType<typeof requestDatabase> | undefined;
   const started = Date.now();
   try {
     requireJsonOrigin(request);
     const text = await request.text();
     if (text.length > 10_000) throw new CommandError(413, "The request is too large.");
     const input = schema.parse(JSON.parse(text));
-    const db = database();
+    connection = requestDatabase();
+    const { db } = connection;
     const session = await sessionFor(db, (await cookies()).get(SESSION_COOKIE)?.value);
     if (!session) throw new CommandError(401, "Open your workspace again.");
     if (input.task === "extract" ? !["farmer", "coordinator"].includes(session.role) : session.role !== "coordinator") {
@@ -66,12 +68,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...result, source: "live", promptVersion: PROMPT_VERSION },
       { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (runId) {
-      await database().query("UPDATE ai_runs SET status = 'failed', elapsed_ms = $2 WHERE id = $1", [runId, Date.now() - started])
+    if (runId && connection) {
+      await connection.db.query("UPDATE ai_runs SET status = 'failed', elapsed_ms = $2 WHERE id = $1", [runId, Date.now() - started])
         .catch(() => undefined);
     }
     if (error instanceof CommandError || error instanceof GeminiError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof SyntaxError || error instanceof z.ZodError) return NextResponse.json({ error: "Review the Gemini input." }, { status: 422 });
     return NextResponse.json({ error: "Gemini is temporarily unavailable. Continue with the manual fields." }, { status: 503 });
+  } finally {
+    await connection?.close?.();
   }
 }

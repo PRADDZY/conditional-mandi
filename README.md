@@ -42,6 +42,17 @@ npm start
 
 The standalone Node server uses `PORT` and `HOSTNAME`. Use the runtime environment for those values, database connectivity, and Gemini credentials. Behind a reverse proxy set `APP_ORIGIN` to the exact HTTPS origin. The Dockerfile packages the standalone server for a platform such as Cloud Run. The database and schema migration run independently of the web container.
 
+### Cloudflare Workers demo
+
+Use Wrangler with a PostgreSQL connection URL. Apply `npm run db:migrate` with the target database URL before deploying. Store `DATABASE_URL` in Wrangler as a secret, or pass a local ignored JSON secrets file containing that key on the first deploy.
+
+```sh
+npm run cf:build
+npx wrangler deploy --secrets-file .local/cloudflare-secrets.json
+```
+
+The Workers configuration uses an isolated demo mode and opens a new PostgreSQL pool for each request. If the connection belongs to a temporary Prisma Postgres database, the hosted demo depends on that database’s lifetime.
+
 For a workspace with separate identities, provision a JSON file with a workspace name and an array of actors. Actor roles are `coordinator`, `farmer`, `buyer`, and `reviewer`.
 
 ```sh
