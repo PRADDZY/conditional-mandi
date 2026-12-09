@@ -4,6 +4,8 @@ import { readiness, serverNow } from "./agreements";
 import type { Agreement, LotRow, OfferRow, QuoteRow, Review } from "./agreements";
 import { transaction } from "./database";
 import type { Actor, Session } from "./session";
+import { commercialReview, revisionHistory } from "./agreement-review";
+import type { RevisionRow } from "./agreement-review";
 
 type DeliveryLine = {
   lotId: string; farmerId: string; grams: number; rejectedGrams: number;
@@ -70,8 +72,8 @@ export async function board(pool: Pool, session: Session) {
       const issues = (await db.query<Issue>(
         "SELECT * FROM issues WHERE agreement_id = $1 AND version = $2 ORDER BY created_at", scope,
       )).rows.filter(row => staff || row.actor_id === session.id);
-      const history = (await db.query<{ version: number; grams: number; price: string }>(
-        `SELECT version, (snapshot->'candidate'->>'grams')::int AS grams, snapshot->'offer'->'rate'->>'rupees' AS price
+      const revisions = (await db.query<RevisionRow>(
+        `SELECT version, snapshot
          FROM revisions WHERE agreement_id = $1 AND ($2 OR snapshot->'lots' @> $3::jsonb
           OR snapshot->'offer'->>'buyerId' = $4) ORDER BY version DESC`,
         [id, staff, JSON.stringify([{ farmerId: session.id }]), session.id],
@@ -79,13 +81,14 @@ export async function board(pool: Pool, session: Session) {
       const candidate = snapshot.candidate;
       agreements.push({
         id, version, state, offer: snapshot.offer,
+        review: commercialReview(snapshot, session),
         carrier: snapshot.quote.carrier,
         deliveryLots: (staff || session.role === "buyer" ? snapshot.lots : snapshot.lots.filter(lot => lot.farmerId === session.id))
           .map(lot => ({ id: lot.id, grams: lot.grams })),
         candidate: { grams: candidate.grams, invoicePaise: candidate.invoicePaise, chargePaise: candidate.chargePaise,
           netPaise: candidate.netPaise, allocations: candidate.allocations.filter(visible) },
         ready: { ...ready, acceptedIds: staff ? ready.acceptedIds : ready.acceptedIds.filter(id => id === session.id) },
-        fulfilment, payments, issues, history,
+        fulfilment, payments, issues, history: revisionHistory(revisions, session),
       });
     }
     const audit = (await db.query<Event>(

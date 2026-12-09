@@ -19,9 +19,19 @@ test("the market shows dated observations and mobile language changes preserve t
   await page.getByRole("combobox", { name: "भाषा", exact: true }).selectOption("hi");
   await expect(page.getByRole("heading", { name: "प्रस्ताव बनाएँ" })).toBeVisible();
   await expect(page.getByText("₹13,520", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "स्वीकृति के लिए जारी करें" }).focus();
+  const publish = page.getByRole("button", { name: "स्वीकृति के लिए जारी करें" });
+  for (let step = 0; step < 36; step++) {
+    if (await publish.evaluate(button => document.activeElement === button)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(publish).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByText("स्वीकृतियों की प्रतीक्षा", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "समझौते" })).toBeFocused();
+  await page.getByRole("combobox", { name: "नमूना भूमिका", exact: true }).selectOption({ label: "Anita Jadhav · किसान" });
+  await page.getByRole("button", { name: "ये शर्तें स्वीकार करें" }).click();
+  await expect(page.getByText("स्वीकृति दर्ज हुई")).toBeVisible();
+  await expect(page.getByText("₹4,160", { exact: true }).first()).toBeVisible();
   const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   await testInfo.attach("accessibility-wcag-a-aa", { body: JSON.stringify(scan, null, 2), contentType: "application/json" });
   expect(scan.violations).toEqual([]);

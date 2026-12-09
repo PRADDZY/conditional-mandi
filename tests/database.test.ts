@@ -9,6 +9,7 @@ import { transaction } from "../src/server/database";
 import { migrate } from "../scripts/migrations";
 import { createDemo, sessionFor } from "../src/server/session";
 import type { Actor, Session } from "../src/server/session";
+import type { OfferTerms } from "../src/domain/terms";
 
 let database: Awaited<ReturnType<typeof localDatabase>>;
 let coordinator: Session;
@@ -125,6 +126,31 @@ describe("agreement commands on PostgreSQL", () => {
     expect(farmer.lots.map(lot => lot.farmer_id)).toEqual([people.B.id]);
     expect(farmer.agreements[0].candidate.allocations).toHaveLength(1);
     expect(farmer.agreements[0].candidate.allocations[0].floorPaise).toBe(364_000);
+  });
+
+  it("retains each revision's quoted units and resets consent with the new snapshot", async () => {
+    const { rows: [original] } = await database.pool.query<{ terms: OfferTerms }>(
+      "SELECT terms FROM offers WHERE id = $1", [selection.offerId],
+    );
+    const offer = await send(people.buyer, { type: "addOffer", buyerId: people.buyer.id, terms: {
+      ...original.terms, name: "Sahyadri wholesale contract", rate: { rupees: "2900", unit: "quintal" },
+    } });
+    const agreementId = await publish({ ...selection, offerId: offer.entityId! });
+    await send(people.buyer, { type: "accept", agreementId, version: 1 });
+    await send(people.A, { type: "accept", agreementId, version: 1 });
+    await publish({ ...selection, agreementId, version: 1 });
+    const projection = await board(database.pool, people.buyer);
+    const revised = projection.agreements[0];
+    expect(revised.version).toBe(2);
+    expect(revised.ready).toMatchObject({ acceptedIds: [], acceptedGrams: 0 });
+    expect(revised.review.headline).toEqual({ label: "Buyer invoice total", paise: 1_508_000 });
+    expect(revised.history.map(row => row.rate)).toEqual([{ rupees: "29", unit: "kg" }, { rupees: "2900", unit: "quintal" }]);
+    expect(revised.history[0].changes).toContainEqual({
+      label: "Buyer gross rate", before: { kind: "rate", value: { rupees: "2900", unit: "quintal" } },
+      after: { kind: "rate", value: { rupees: "29", unit: "kg" } },
+    });
+    expect(JSON.stringify(projection)).not.toMatch(/floorPaise|Your minimum net proceeds/);
+    await expect(send(people.buyer, { type: "accept", agreementId, version: 1 })).rejects.toMatchObject({ status: 409 });
   });
 
   it("records rejected delivery as an open issue and prevents stock resurrection", async () => {

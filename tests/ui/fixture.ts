@@ -26,6 +26,11 @@ export function agreement(overrides: Partial<AgreementView> = {}): AgreementView
   return {
     id: "agreement-one", version: 2, state: "open",
     offer: { ...offer.terms, id: offer.id, buyerId: buyer.id, version: 1 },
+    review: { grams: 160_000, headline: { label: "Buyer invoice total", paise: 464_000 }, facts: [
+      { label: "Buyer gross rate", value: { kind: "rate", value: offer.terms.rate } },
+      { label: "Buyer invoice total", value: { kind: "money", value: 464_000 } },
+      { label: "Payment", value: { kind: "payment", value: offer.terms.payment } },
+    ] },
     carrier: seed.quote.carrier, deliveryLots: [{ id: farmLot.id, grams: 160_000 }],
     candidate: {
       grams: 160_000, invoicePaise: 464_000, chargePaise: 48_000, netPaise: 416_000,
